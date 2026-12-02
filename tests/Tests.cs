@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using UIVault;
+
+static class Tests
+{
+    static int fails;
+    static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
+
+    static void Write(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, text); }
+
+    static int Main()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "uiv-test-" + Guid.NewGuid().ToString("N"));
+        string wow = Path.Combine(root, "World of Warcraft");
+        string retail = Path.Combine(wow, "_retail_");
+        Write(Path.Combine(retail, "Interface/AddOns/WarbandAccountant/WarbandAccountant.toc"), "## Title: WA");
+        Write(Path.Combine(retail, "Interface/AddOns/GuildPins/core.lua"), "print('hi')");
+        Directory.CreateDirectory(Path.Combine(retail, "Interface/AddOns/EmptyOne"));
+        Write(Path.Combine(retail, "WTF/Config.wtf"), "SET gxApi \"D3D12\"");
+        Write(Path.Combine(retail, "WTF/Account/HEPH/SavedVariables/WarbandAccountant.lua"), "WA_DB = { gold = 1 }");
+        Directory.CreateDirectory(Path.Combine(wow, "_classic_era_", "WTF"));
+        Directory.CreateDirectory(Path.Combine(wow, "_retail_", "Cache"));
+        Directory.CreateDirectory(Path.Combine(wow, "Data"));
+
+        // Flavor detection
+        var fl = BackupEngine.FindFlavors(wow);
+        Check(fl.Count == 2 && fl[0].Folder == "_retail_" && fl[1].Folder == "_classic_era_", "FindFlavors finds retail first + classic era, ignores Data: " + string.Join(", ", fl.Select(f => f.Display)));
+        var self = BackupEngine.FindFlavors(retail);
+        Check(self.Count == 1 && self[0].Folder == "" && self[0].Label == "retail", "Root that IS a game dir is detected as 'this folder'");
+
+        // Backup
+        string dest = Path.Combine(root, "backups");
+        var skipped = new List<string>();
+        string zip = BackupEngine.CreateBackup(retail, "retail", true, true, dest, BackupEngine.Prefix, null, CancellationToken.None, skipped);
+        Check(File.Exists(zip) && !File.Exists(zip + ".partial"), "Backup zip created: " + Path.GetFileName(zip));
+        using (var z = ZipFile.OpenRead(zip))
+        {
+            var names = z.Entries.Select(e => e.FullName).ToList();
+            Check(names.Contains("Interface/AddOns/GuildPins/core.lua") && names.Contains("WTF/Account/HEPH/SavedVariables/WarbandAccountant.lua"), "Zip has forward-slash relative paths");
+            Check(names.Contains("Interface/AddOns/EmptyOne/"), "Empty folders preserved");
+            Check(names.Contains("uivault.json") && !names.Any(n => n.StartsWith("Cache")), "Manifest present, Cache excluded");
+        }
+        var info = BackupEngine.Inspect(zip);
+        Check(info.HasInterface && info.HasWtf && info.Label == "retail" && info.FileCount >= 4, "Inspect reads contents + manifest label");
+        var bn = BackupName.Parse(Path.GetFileName(zip));
+        Check(bn != null && bn.Label == "retail" && !bn.IsPreRestore, "File name parses back");
+        var pre = BackupName.Parse("UIVault-PreRestore_classic_era_2026-12-02_18-00-00.zip");
+        Check(pre != null && pre.IsPreRestore && pre.Label == "classic_era", "Pre-restore name with underscores in label parses");
+
+        // Locked file is read with FileShare.ReadWrite (WoW-style open handle)
+        using (var locked = new FileStream(Path.Combine(retail, "WTF/Config.wtf"), FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+        {
+            var z2 = BackupEngine.CreateBackup(retail, "retail2", false, true, dest, BackupEngine.Prefix, null, CancellationToken.None, skipped);
+            Check(File.Exists(z2), "Backup works while a file is held open");
+            File.Delete(z2);
+        }
+
+        // Restore: change things, then restore
+        File.WriteAllText(Path.Combine(retail, "WTF/Account/HEPH/SavedVariables/WarbandAccountant.lua"), "WA_DB = { gold = 999 }");
+        Write(Path.Combine(retail, "Interface/AddOns/JunkAddon/junk.lua"), "junk");
+        BackupEngine.Restore(zip, retail, true, true, null, CancellationToken.None);
+        Check(File.ReadAllText(Path.Combine(retail, "WTF/Account/HEPH/SavedVariables/WarbandAccountant.lua")).Contains("gold = 1 "), "Restore brings back old SavedVariables");
+        Check(!Directory.Exists(Path.Combine(retail, "Interface/AddOns/JunkAddon")), "Restore removes addons that weren't in the backup");
+        Check(Directory.Exists(Path.Combine(retail, "Interface/AddOns/EmptyOne")), "Restore recreates empty folders");
+        Check(!Directory.GetDirectories(retail).Any(d => d.Contains(".uivault-old-")), "No leftover .uivault-old folders");
+        Check(Directory.Exists(Path.Combine(retail, "Cache")), "Restore leaves other folders (Cache) alone");
+
+        // Restore only WTF
+        Write(Path.Combine(retail, "Interface/AddOns/KeepMe/a.lua"), "x");
+        BackupEngine.Restore(zip, retail, false, true, null, CancellationToken.None);
+        Check(Directory.Exists(Path.Combine(retail, "Interface/AddOns/KeepMe")), "WTF-only restore leaves Interface untouched");
+
+        // Rollback on a bad zip (path traversal entry)
+        string evil = Path.Combine(root, "evil.zip");
+        using (var z = ZipFile.Open(evil, ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(z.CreateEntry("WTF/ok.txt").Open())) w.Write("ok");
+            using (var w = new StreamWriter(z.CreateEntry("WTF/../../escape.txt").Open())) w.Write("bad");
+        }
+        string before = File.ReadAllText(Path.Combine(retail, "WTF/Config.wtf"));
+        try { BackupEngine.Restore(evil, retail, true, true, null, CancellationToken.None); Check(false, "Unsafe zip should throw"); }
+        catch (InvalidDataException) { Check(true, "Unsafe path in zip is rejected"); }
+        Check(File.Exists(Path.Combine(retail, "WTF/Config.wtf")) && File.ReadAllText(Path.Combine(retail, "WTF/Config.wtf")) == before, "Rollback restores the original WTF after failure");
+        Check(!File.Exists(Path.Combine(wow, "escape.txt")) && !File.Exists(Path.Combine(root, "escape.txt")), "Nothing escaped the game folder");
+
+        // Cancel mid-restore rolls back too
+        var cts = new CancellationTokenSource(); cts.Cancel();
+        try { BackupEngine.Restore(zip, retail, true, true, null, cts.Token); }
+        catch (OperationCanceledException) { }
+        Check(Directory.Exists(Path.Combine(retail, "Interface/AddOns/KeepMe")), "Cancelled restore rolls back Interface");
+
+        // Retention
+        var names2 = new List<string>();
+        for (int i = 0; i < 6; i++) names2.Add(BackupEngine.MakeFileName(BackupEngine.Prefix, "retail", new DateTime(2026, 12, 1 + i, 10, 0, 0)));
+        names2.Add(BackupEngine.MakeFileName(BackupEngine.Prefix, "classic_era", new DateTime(2026, 11, 1)));
+        names2.Add(BackupEngine.MakeFileName(BackupEngine.PreRestorePrefix, "retail", new DateTime(2026, 11, 1)));
+        names2.Add("random.zip");
+        var del = BackupEngine.PickForPruning(names2, n => n, BackupEngine.Prefix, "retail", 4);
+        Check(del.Count == 2 && del.All(d => d.Contains("2026-12-01") || d.Contains("2026-12-02")), "Pruning keeps newest 4 retail, ignores other versions/pre-restore/random: " + string.Join(", ", del));
+        Check(BackupEngine.PickForPruning(names2, n => n, BackupEngine.Prefix, "retail", 0).Count == 0, "Keep=0 deletes nothing");
+
+        // JSON helpers
+        var j = Json.Parse("{\"files\":[{\"id\":\"a\",\"size\":\"123\"}],\"value\":[{\"size\":4567890123}],\"user\":{\"emailAddress\":\"x@y.z\"}}");
+        Check(j.Arr("files").First().Long("size") == 123 && j.Arr("value").First().Long("size") == 4567890123L && j.Obj("user").Str("emailAddress") == "x@y.z", "JSON helpers handle string + numeric sizes and nested objects");
+
+        try { Directory.Delete(root, true); } catch { }
+        Console.WriteLine(fails == 0 ? "\nALL PASSED" : "\n" + fails + " FAILED");
+        return fails;
+    }
+}

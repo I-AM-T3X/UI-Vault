@@ -1,0 +1,45 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and test
+        shell: cmd
+        run: build.cmd test
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item dist\UIVault.exe, dist\Sign-UIVault.ps1, dist\Sign-UIVault.cmd, README.md, LICENSE package\
+          $name = if ($env:GITHUB_REF_TYPE -eq 'tag') { "UIVault-$($env:GITHUB_REF_NAME)" } else { 'UIVault-dev' }
+          Compress-Archive -Path package\* -DestinationPath "$name.zip" -Force
+          "ZIP_NAME=$name.zip" | Out-File -Append $env:GITHUB_ENV
+          Get-FileHash "$name.zip" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $name.zip" } | Out-File -Encoding ascii "$name.zip.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UIVault
+          path: |
+            ${{ env.ZIP_NAME }}
+            ${{ env.ZIP_NAME }}.sha256
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$env:GITHUB_REF_NAME" "$env:ZIP_NAME" "$env:ZIP_NAME.sha256" --title "UI Vault $env:GITHUB_REF_NAME" --generate-notes

@@ -1,0 +1,10 @@
+dist/
+package/
+*.zip
+*.zip.sha256
+*.exe
+*.pdb
+.vs/
+bin/
+obj/
+__pycache__/
