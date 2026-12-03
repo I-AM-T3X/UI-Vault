@@ -22,7 +22,11 @@ namespace UIVault
         Label lblRestoreDir; ListView lvBackups; CheckBox chkRInterface, chkRWtf, chkSafety;
         Button btnRestore, btnDelete, btnRefresh;
         // options tab
-        CheckBox chkMinTray, chkCloseTray;
+        CheckBox chkMinTray, chkCloseTray, chkUpdates;
+        Button btnCheckUpdates; Label lblUpdate;
+        ToolStripMenuItem trayUpdate;
+        UpdateInfo pendingUpdate;
+        bool restartingForUpdate, checkingUpdates;
         // bottom
         ProgressBar progress; Label lblStatus; Button btnCancel; TextBox txtLog;
         TabControl tabs;
@@ -159,9 +163,16 @@ namespace UIVault
             {
                 Text = "Running in the tray never backs anything up on its own. Backups only happen when you click Back Up Now, " +
                        "here or from the tray icon's right-click menu.",
-                Location = new Point(20, 100), Size = new Size(700, 40), ForeColor = SystemColors.GrayText
+                Location = new Point(20, 92), Size = new Size(700, 36), ForeColor = SystemColors.GrayText
             });
-            tOptions.Controls.AddRange(new Control[] { chkMinTray, chkCloseTray });
+
+            tOptions.Controls.Add(new Label { Text = "Updates", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 134), AutoSize = true });
+            chkUpdates = new CheckBox { Text = "Check GitHub for a new version when UI Vault starts (once a day)", Location = new Point(20, 158), AutoSize = true };
+            chkUpdates.CheckedChanged += (a, b) => { settings.CheckForUpdates = chkUpdates.Checked; settings.Save(); };
+            btnCheckUpdates = new Button { Text = "Check for Updates Now", Location = new Point(20, 186), Size = new Size(170, 28) };
+            btnCheckUpdates.Click += (a, b) => CheckUpdates(false);
+            lblUpdate = new Label { Text = "You have version " + AppVersion + ".", Location = new Point(200, 192), Size = new Size(520, 20), AutoEllipsis = true };
+            tOptions.Controls.AddRange(new Control[] { chkMinTray, chkCloseTray, chkUpdates, btnCheckUpdates, lblUpdate });
 
             // --- Bottom
             progress = new ProgressBar { Location = new Point(12, 380), Size = new Size(650, 22), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Maximum = 1000 };
@@ -191,7 +202,7 @@ namespace UIVault
                     HideToTray();
                     return;
                 }
-                if (busy && MessageBox.Show(this, "A backup or restore is still running. Quit anyway?", "UI Vault", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                if (busy && !restartingForUpdate && MessageBox.Show(this, "A backup or restore is still running. Quit anyway?", "UI Vault", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 {
                     e.Cancel = true;
                     reallyExit = false;
@@ -212,11 +223,13 @@ namespace UIVault
             open.Click += (a, b) => ShowFromTray();
             trayBackup = new ToolStripMenuItem("Back Up Now");
             trayBackup.Click += async (a, b) => await RunOp(DoBackup);
+            trayUpdate = new ToolStripMenuItem("Check for Updates");
+            trayUpdate.Click += (a, b) => { ShowFromTray(); CheckUpdates(false); };
             var folder = new ToolStripMenuItem("Open Backup Folder");
             folder.Click += (a, b) => OpenBackupFolder();
             var exit = new ToolStripMenuItem("Exit");
             exit.Click += (a, b) => { reallyExit = true; Close(); };
-            menu.Items.AddRange(new ToolStripItem[] { open, trayBackup, folder, new ToolStripSeparator(), exit });
+            menu.Items.AddRange(new ToolStripItem[] { open, trayBackup, folder, trayUpdate, new ToolStripSeparator(), exit });
 
             tray = new NotifyIcon
             {
@@ -226,7 +239,7 @@ namespace UIVault
                 Visible = true
             };
             tray.MouseClick += (a, e) => { if (e.Button == MouseButtons.Left) ToggleFromTray(); };
-            tray.BalloonTipClicked += (a, b) => ShowFromTray();
+            tray.BalloonTipClicked += (a, b) => { ShowFromTray(); if (pendingUpdate != null) PromptUpdate(pendingUpdate); };
         }
 
         void HideToTray()
@@ -274,9 +287,11 @@ namespace UIVault
             chkSafety.Checked = settings.SafetyBackup;
             chkMinTray.Checked = settings.MinimizeToTray;
             chkCloseTray.Checked = settings.CloseToTray;
+            chkUpdates.Checked = settings.CheckForUpdates;
             numKeep.Value = Math.Max(0, Math.Min(999, settings.KeepLast));
             RefreshFlavors();
             Log("UI Vault " + AppVersion + " started. Settings are stored in " + AppSettings.AppDir);
+            Shown += (a, b) => OnStartup();
         }
 
         void SaveState()
@@ -289,6 +304,7 @@ namespace UIVault
             settings.SafetyBackup = chkSafety.Checked;
             settings.MinimizeToTray = chkMinTray.Checked;
             settings.CloseToTray = chkCloseTray.Checked;
+            settings.CheckForUpdates = chkUpdates.Checked;
             settings.KeepLast = (int)numKeep.Value;
             settings.Flavor = CurrentFlavor == null ? settings.Flavor : CurrentFlavor.Folder;
             settings.Save();
@@ -510,8 +526,9 @@ namespace UIVault
             }
 
             Log("Restoring " + what + " from " + e.Name + "...");
-            await Task.Run(() => BackupEngine.Restore(zip, dir, doI, doW, eng, ct), ct);
-            Log("Restore complete.");
+            int verified = await Task.Run(() => BackupEngine.Restore(zip, dir, doI, doW, eng, ct), ct);
+            Log("Restore complete. Checked " + verified + " restored files against the backup: all match.");
+            LogNotableFiles(zip, dir);
             Status("Restore complete. Your " + what + " now match " + e.Name, 1);
             MessageBox.Show(this, "Restore complete.", "UI Vault", MessageBoxButtons.OK, MessageBoxIcon.Information);
             UpdateFound();
@@ -527,6 +544,112 @@ namespace UIVault
             await Task.Run(() => File.Delete(e.LocalPath), ct);
             Log("Deleted " + e.Name + ".");
             LoadList();
+        }
+
+        /// <summary>Logs the restored copy of files people commonly ask about, so it's easy to confirm what was restored.</summary>
+        void LogNotableFiles(string zip, string gameDir)
+        {
+            try
+            {
+                var wtfAccount = Path.Combine(Path.Combine(gameDir, "WTF"), "Account");
+                if (!Directory.Exists(wtfAccount)) return;
+                foreach (var f in Directory.GetFiles(wtfAccount, "character-list-order.txt", SearchOption.AllDirectories))
+                {
+                    var fi = new FileInfo(f);
+                    Log("  " + f.Substring(gameDir.Length).TrimStart('\\', '/') + ": restored, " + fi.Length + " bytes, dated " + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm"));
+                }
+            }
+            catch { }
+        }
+
+        // =============================================================== updates
+
+        void OnStartup()
+        {
+            try { Updater.CleanupOld(Application.ExecutablePath); } catch { }
+            if (Program.JustUpdated)
+            {
+                Log("Updated to version " + AppVersion + ".");
+                Status("Updated to version " + AppVersion + ".", 1);
+            }
+            if (!settings.CheckForUpdates) return;
+
+            DateTime last;
+            if (DateTime.TryParse(settings.LastUpdateCheck, null, System.Globalization.DateTimeStyles.RoundtripKind, out last) &&
+                (DateTime.UtcNow - last.ToUniversalTime()).TotalHours < 20)
+                return;
+            CheckUpdates(true);
+        }
+
+        /// <summary>quiet = the automatic startup check: no popups unless there's actually an update.</summary>
+        async void CheckUpdates(bool quiet)
+        {
+            if (checkingUpdates || busy) return;
+            checkingUpdates = true;
+            btnCheckUpdates.Enabled = trayUpdate.Enabled = false;
+            lblUpdate.Text = "Checking GitHub for updates...";
+            try
+            {
+                var info = await Updater.CheckAsync();
+                settings.LastUpdateCheck = DateTime.UtcNow.ToString("o");
+                settings.Save();
+                if (info == null)
+                {
+                    lblUpdate.Text = "You have the newest version (" + AppVersion + ").";
+                    if (!quiet) MessageBox.Show(this, "You have the newest version of UI Vault (" + AppVersion + ").", "UI Vault", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                pendingUpdate = info;
+                lblUpdate.Text = "Version " + info.Version + " is available (you have " + AppVersion + ").";
+                Log("Update available: version " + info.Version + ".");
+                if (!Visible) Notify("UI Vault " + info.Version + " is available. Click here to update.", ToolTipIcon.Info);
+                else PromptUpdate(info);
+            }
+            catch (Exception ex)
+            {
+                lblUpdate.Text = "Couldn't check for updates.";
+                Log("Update check failed: " + ex.Message);
+                if (!quiet) MessageBox.Show(this, ex.Message, "UI Vault", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                checkingUpdates = false;
+                btnCheckUpdates.Enabled = trayUpdate.Enabled = true;
+            }
+        }
+
+        async void PromptUpdate(UpdateInfo info)
+        {
+            if (busy) return;
+            string notes = Updater.ShortNotes(info.Notes, 700);
+            string msg = "UI Vault " + info.Version + " is available. You have " + AppVersion + "." +
+                         (notes.Length > 0 ? "\n\nWhat's new:\n" + notes : "") +
+                         "\n\nUpdate now? UI Vault will download it from GitHub and restart. Your backups and settings stay put.";
+            var answer = MessageBox.Show(this, msg, "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (answer != DialogResult.Yes)
+            {
+                Log("Update postponed. You can update any time from Options > Check for Updates Now.");
+                return;
+            }
+            await RunOp(ct => DoUpdate(info, ct));
+        }
+
+        async Task DoUpdate(UpdateInfo info, CancellationToken ct)
+        {
+            Log("Downloading UI Vault " + info.Version + " from GitHub...");
+            string exe = Application.ExecutablePath;
+            string dir = AppDomain.CurrentDomain.BaseDirectory;
+            var notes = new List<string>();
+            var prog = EngineProgress();
+            string newExe = await Task.Run(() => Updater.InstallAsync(info, dir, exe, prog, ct, notes));
+            foreach (var n in notes) Log(n);
+            Log("Update installed. Restarting...");
+            Status("Update installed. Restarting...", 1);
+
+            Updater.Restart(newExe);
+            restartingForUpdate = true;
+            reallyExit = true;
+            BeginInvoke(new Action(Close));
         }
 
         // =============================================================== helpers

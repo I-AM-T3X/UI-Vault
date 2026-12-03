@@ -380,13 +380,14 @@ namespace UIVault
         /// is open in it), we copy it aside instead and update the files in place, which watchers don't block.
         /// Either way, if anything fails the original is put back.
         /// </summary>
-        public static void Restore(string zipPath, string gameDir, bool iface, bool wtf, IProgress<ProgressInfo> progress, CancellationToken ct)
+        public static int Restore(string zipPath, string gameDir, bool iface, bool wtf, IProgress<ProgressInfo> progress, CancellationToken ct)
         {
-            Restore(zipPath, gameDir, iface, wtf, progress, ct, false);
+            return Restore(zipPath, gameDir, iface, wtf, progress, ct, false);
         }
 
         /// <param name="forceInPlace">For tests: skip the rename and always use in-place mode.</param>
-        public static void Restore(string zipPath, string gameDir, bool iface, bool wtf, IProgress<ProgressInfo> progress, CancellationToken ct, bool forceInPlace)
+        /// <returns>How many files were checked against the backup after restoring (all matched).</returns>
+        public static int Restore(string zipPath, string gameDir, bool iface, bool wtf, IProgress<ProgressInfo> progress, CancellationToken ct, bool forceInPlace)
         {
             var targets = new List<string>();
             if (iface) targets.Add("Interface");
@@ -400,11 +401,13 @@ namespace UIVault
                 var toDo = targets.Where(t => byFolder[t].Count > 0).ToList();
                 int total = toDo.Sum(t => byFolder[t].Count), done = 0;
                 string stamp = DateTime.Now.ToString("yyyyMMddHHmmss");
+                DateTime restoreTime = DateTime.Now;
 
                 // Check every entry up front so a bad zip is rejected before anything is touched.
                 foreach (var t in toDo)
                     foreach (var e in byFolder[t]) DestFor(e, t, gameDir, gameFull);
 
+                int verified = 0;
                 var swapped = new Dictionary<string, string>();  // live -> aside (renamed away)
                 var inPlace = new Dictionary<string, string>();  // live -> aside (copy of the original)
                 var created = new List<string>();                // live folders that didn't exist before
@@ -455,7 +458,10 @@ namespace UIVault
                             {
                                 Directory.CreateDirectory(Path.GetDirectoryName(dest));
                                 var entry = e;
-                                WriteWithRetry(dest, entry.LastWriteTime.DateTime, dst => { using (var src = entry.Open()) src.CopyTo(dst); });
+                                // Stamp restored files with the time of the restore, not their old date. WoW syncs some WTF
+                                // files with Blizzard's servers (character order, keybinds, macros) and keeps whichever copy
+                                // looks newer, so an old date makes it throw the restored file away at the next login.
+                                WriteWithRetry(dest, restoreTime, dst => { using (var src = entry.Open()) src.CopyTo(dst); });
                                 keepFiles.Add(Path.GetFullPath(dest));
                             }
                             done++;
@@ -466,6 +472,23 @@ namespace UIVault
                         // In place: remove anything the backup doesn't have (e.g. addons installed since).
                         if (useInPlace) RemoveExtras(live, keepFiles, keepDirs, ct);
                     }
+
+                    // Prove it: re-read every restored file and compare it byte for byte with the backup.
+                    int checkedCount = 0;
+                    foreach (var t in toDo)
+                        foreach (var e in byFolder[t])
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            string rel;
+                            string dest = DestFor(e, t, gameDir, gameFull, out rel);
+                            if (rel.EndsWith("/")) continue;
+                            if (!SameContent(e, dest))
+                                throw new IOException("After restoring, " + rel.Replace('/', '\\') + " didn't match the backup. Something changed it while the restore was running.");
+                            checkedCount++;
+                            if (progress != null && (checkedCount % 50 == 0))
+                                progress.Report(new ProgressInfo("Checking restored files: " + checkedCount + " of " + total, (double)checkedCount / Math.Max(1, total)));
+                        }
+                    verified = checkedCount;
                 }
                 catch (Exception ex)
                 {
@@ -479,7 +502,35 @@ namespace UIVault
 
                 foreach (var aside in swapped.Values.Concat(inPlace.Values))
                     try { Directory.Delete(aside, true); } catch { }
+                return verified;
             }
+        }
+
+        static bool SameContent(ZipArchiveEntry e, string path)
+        {
+            if (!File.Exists(path)) return false;
+            if (new FileInfo(path).Length != e.Length) return false;
+            var a = new byte[65536];
+            var b = new byte[65536];
+            using (var zs = e.Open())
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                while (true)
+                {
+                    int na = ReadFull(zs, a);
+                    int nb = ReadFull(fs, b);
+                    if (na != nb) return false;
+                    if (na == 0) return true;
+                    for (int i = 0; i < na; i++) if (a[i] != b[i]) return false;
+                }
+            }
+        }
+
+        static int ReadFull(Stream s, byte[] buf)
+        {
+            int total = 0, n;
+            while (total < buf.Length && (n = s.Read(buf, total, buf.Length - total)) > 0) total += n;
+            return total;
         }
 
         static string Friendly(Exception ex)

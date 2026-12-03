@@ -77,6 +77,8 @@ namespace UIVault
         public bool MinimizeToTray { get; set; }
         public bool CloseToTray { get; set; }
         public bool ShownTrayTip { get; set; }
+        public bool CheckForUpdates { get; set; }
+        public string LastUpdateCheck { get; set; }
 
         public AppSettings()
         {
@@ -85,6 +87,7 @@ namespace UIVault
             SafetyBackup = true;
             KeepLast = 10;
             MinimizeToTray = true;
+            CheckForUpdates = true;
         }
 
         public static string AppDir

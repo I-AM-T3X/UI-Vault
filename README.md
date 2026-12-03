@@ -2,7 +2,7 @@
 
 A small Windows app that backs up and restores your World of Warcraft `Interface` and `WTF` folders, so your addons, addon settings, keybinds and macros are one click away from safe.
 
-![version](https://img.shields.io/badge/version-0.0.0.6-informational)
+![version](https://img.shields.io/badge/version-0.0.0.7-informational)
 
 ### [⬇ Download UI Vault](https://github.com/I-AM-T3X/UI-Vault/releases/latest/download/UIVault.zip)
 
@@ -18,6 +18,7 @@ Always the newest version. Unzip it and run `UIVault.exe`. Details below.
   - Optionally saves your current setup as a `PreRestore` zip first, so any restore can be undone.
   - It won't restore while WoW is running, since WoW rewrites WTF when it closes.
 - **Keeps things tidy.** "Keep the newest N" removes older backups for that WoW version.
+- **Updates itself.** UI Vault checks GitHub once a day when it starts. When there's a new version it shows you what's new and, if you say yes, downloads it, checks it against its checksum, and restarts. Your backups and settings stay put.
 - **Lives in the system tray.** Minimizing tucks it next to the clock. Right-click the icon for **Back Up Now**.
 - **One small exe.** It runs on Windows 10 and 11 with nothing to install.
 
@@ -36,7 +37,7 @@ Pick **one** of these two ways.
 2. Right-click the zip, choose **Extract All...**, then click **Extract**. You'll get a folder called `UIVault`.
 3. Open it and double-click **`UIVault.exe`**. Your backups will go in the `Backups` folder right beside it.
 
-Updating later? Download the new `UIVault.zip` and extract it over your existing `UIVault` folder, replacing files when asked. Your backups in the `Backups` folder are left alone.
+**Updating:** UI Vault tells you when there's a new version and updates itself. You can also check any time from **Options > Check for Updates Now**, or the tray icon's right-click menu. Prefer doing it by hand? Download the new `UIVault.zip` and extract it over your existing `UIVault` folder, replacing files when asked. Your backups are left alone either way.
 
 Windows will probably show a blue **"Windows protected your PC"** box the first time, because the app isn't signed with a paid certificate. Click **More info**, then **Run anyway**.
 
@@ -80,6 +81,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 
 ---
 
+## About updates
+
+- **What it contacts:** only GitHub. It reads this repo's latest release from `api.github.com` and downloads `UIVault.zip` from the release. Nothing about you or your PC is sent.
+- **When:** once a day at most, when UI Vault starts. Turn that off under **Options** if you'd rather only check by hand.
+- **Safety:** the download is checked against the release's SHA-256 checksum before anything is touched. If it doesn't match, the update is cancelled and nothing changes.
+- **Signed copies:** if you self-signed your copy, the update signs the new version with your same certificate, with no popups.
+- **Pre-releases are skipped.** Only full releases count as updates.
+- **If it can't update** (for example, UI Vault is in a folder it can't write to, like Program Files), it tells you, and you can update by hand from the [Releases page](https://github.com/I-AM-T3X/UI-Vault/releases).
+
+---
+
 ## Troubleshooting
 
 | What happened | What to do |
@@ -92,6 +104,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 | **"Couldn't copy UIVault.exe into this folder"** | Move the whole UI Vault folder somewhere you own, like your Desktop or Documents, not Program Files. |
 | **A window flashes red and closes** | Use `Build UI Vault.cmd` or `Sign-UIVault.cmd`, not the `.ps1` file directly. Those keep the window open. If signing failed, check `Sign-UIVault-log.txt` in the same folder. |
 | **"Windows protected your PC" when opening UIVault.exe** | Click **More info** > **Run anyway**. This happens with apps that aren't signed by a paid certificate. |
+| **"Couldn't reach GitHub to check for updates"** | Your internet or a firewall blocked it. UI Vault works fine without it; try **Check for Updates Now** later, or download from the Releases page. |
+| **Character order (or keybinds/macros) went back to an older version after a restore** | WoW keeps a copy of some settings on Blizzard's servers and uses whichever copy looks newest. UI Vault marks restored files with the time of the restore so WoW keeps them. If you restored with an older version of UI Vault, update and restore again. |
 | **The tray icon is hidden** | Click the **^** arrow by the clock. To keep it always visible, drag the icon onto the taskbar. |
 | **Something else** | [Open an issue](https://github.com/I-AM-T3X/UI-Vault/issues) and paste everything the window says. |
 
@@ -102,7 +116,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 - `scripts\build.cmd` builds `dist\UIVault.exe` using the C# compiler built into Windows (.NET Framework 4.x). `scripts\build.cmd test` also runs the tests in `tests\Tests.cs`.
 - `scripts\Sign-UIVault.ps1` takes `-Path`, `-Name` (publisher name, defaults to your Windows user name), `-Remove` and `-NoPause`.
 - The icon is drawn by `tools/make_icon.py` (needs Python and Pillow), which writes `src/UIVault.ico`.
-- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.7`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
+- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.8`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
 
 ### Where things are stored
 

@@ -24,6 +24,9 @@ static class Tests
         Write(Path.Combine(retail, "Interface/AddOns/GuildPins/core.lua"), "print('hi')");
         Directory.CreateDirectory(Path.Combine(retail, "Interface/AddOns/EmptyOne"));
         Write(Path.Combine(retail, "WTF/Config.wtf"), "SET gxApi \"D3D12\"");
+        Write(Path.Combine(retail, "WTF/Account/HEPH/character-list-order.txt"), "ORDER: Hephaistios, Alt1, Alt2");
+        Write(Path.Combine(retail, "WTF/Account/HEPH/character-list-order.txt.old"), "ORDER (old): Alt1, Hephaistios");
+        File.SetLastWriteTime(Path.Combine(retail, "WTF/Account/HEPH/character-list-order.txt"), new DateTime(2026, 11, 1, 12, 0, 0));
         Write(Path.Combine(retail, "WTF/Account/HEPH/SavedVariables/WarbandAccountant.lua"), "WA_DB = { gold = 1 }");
         Directory.CreateDirectory(Path.Combine(wow, "_classic_era_", "WTF"));
         Directory.CreateDirectory(Path.Combine(wow, "_retail_", "Cache"));
@@ -65,8 +68,12 @@ static class Tests
         // Restore: change things, then restore
         File.WriteAllText(Path.Combine(retail, "WTF/Account/HEPH/SavedVariables/WarbandAccountant.lua"), "WA_DB = { gold = 999 }");
         Write(Path.Combine(retail, "Interface/AddOns/JunkAddon/junk.lua"), "junk");
-        BackupEngine.Restore(zip, retail, true, true, null, CancellationToken.None);
+        File.WriteAllText(Path.Combine(retail, "WTF/Account/HEPH/character-list-order.txt"), "ORDER: brand new list made by the game");
+        int verifiedCount = BackupEngine.Restore(zip, retail, true, true, null, CancellationToken.None);
+        Check(verifiedCount >= 4, "Restore verifies every restored file against the backup (" + verifiedCount + " checked)");
         Check(File.ReadAllText(Path.Combine(retail, "WTF/Account/HEPH/SavedVariables/WarbandAccountant.lua")).Contains("gold = 1 "), "Restore brings back old SavedVariables");
+        Check(File.ReadAllText(Path.Combine(retail, "WTF/Account/HEPH/character-list-order.txt")) == "ORDER: Hephaistios, Alt1, Alt2", "character-list-order.txt restored exactly");
+        Check((DateTime.Now - File.GetLastWriteTime(Path.Combine(retail, "WTF/Account/HEPH/character-list-order.txt"))).TotalMinutes < 5, "Restored files are dated now, so WoW keeps them over its server copy");
         Check(!Directory.Exists(Path.Combine(retail, "Interface/AddOns/JunkAddon")), "Restore removes addons that weren't in the backup");
         Check(Directory.Exists(Path.Combine(retail, "Interface/AddOns/EmptyOne")), "Restore recreates empty folders");
         Check(!Directory.GetDirectories(retail).Any(d => d.Contains(".uivault-old-")), "No leftover .uivault-old folders");
@@ -117,6 +124,13 @@ static class Tests
         Check(Snapshot(retail) == snapshot, "Cancelled in-place restore puts every file back exactly");
         Check(!Directory.GetDirectories(retail).Any(d => d.Contains(".uivault-old-")), "Rollback cleans up its safety copy");
         File.Delete(bigZip);
+
+        // Updater helpers
+        Check(Updater.IsNewer(Updater.ParseTag("v0.0.0.7"), new Version(0, 0, 0, 6)), "v0.0.0.7 is newer than 0.0.0.6");
+        Check(!Updater.IsNewer(Updater.ParseTag("v0.0.0.6"), new Version(0, 0, 0, 6)), "Same version is not an update");
+        Check(Updater.IsNewer(Updater.ParseTag("v0.1"), new Version(0, 0, 0, 9)) && !Updater.IsNewer(Updater.ParseTag("junk"), new Version(0, 0, 0, 1)), "Short tags and junk tags handled");
+        Check(Updater.ParseShaFile("ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789  UIVault.zip\n") == "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789", "Checksum file parsed");
+        Check(Updater.ParseShaFile("not a hash") == null, "Bad checksum file rejected");
 
         // Retention
         var names2 = new List<string>();
