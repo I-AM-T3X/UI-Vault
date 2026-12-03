@@ -133,10 +133,7 @@ namespace UIVault
             btnBackup.Click += async (a, b) => await RunOp(DoBackup);
             var btnOpen = new Button { Text = "Open folder", Location = new Point(468, 168), Size = new Size(98, 30) };
             btnOpen.Click += (a, b) => OpenBackupFolder();
-            chkAutoBackup = new CheckBox { Text = "Also back up automatically every time UI Vault starts", Location = new Point(20, 148), AutoSize = true };
-            chkAutoBackup.CheckedChanged += (a, b) => { settings.AutoBackupOnStart = chkAutoBackup.Checked; settings.Save(); };
-            new ToolTip().SetToolTip(chkAutoBackup, "Handy with \"Start UI Vault when Windows starts\": you get a fresh backup every time you log in to Windows. Skipped if WoW is already running.");
-            tBackup.Controls.AddRange(new Control[] { chkInterface, chkWtf, txtLocal, btnLocal, chkAutoBackup, numKeep, btnBackup, btnOpen });
+            tBackup.Controls.AddRange(new Control[] { chkInterface, chkWtf, txtLocal, btnLocal, numKeep, btnBackup, btnOpen });
 
             // Restore tab
             lblRestoreDir = new Label { Location = new Point(14, 15), Size = new Size(620, 20), AutoEllipsis = true };
@@ -188,28 +185,28 @@ namespace UIVault
             tFixes.Controls.AddRange(new Control[] { btnFixOrder, lblFixStatus });
 
             // Options tab
-            tOptions.Controls.Add(new Label { Text = "Startup and system tray", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 12), AutoSize = true });
-            chkStartWindows = new CheckBox { Text = "Start UI Vault when Windows starts", Location = new Point(20, 34), AutoSize = true };
-            chkStartMin = new CheckBox { Text = "Start minimized to the system tray", Location = new Point(20, 56), AutoSize = true };
-            chkMinTray = new CheckBox { Text = "Minimize to the system tray instead of the taskbar", Location = new Point(20, 78), AutoSize = true };
-            chkCloseTray = new CheckBox { Text = "Clicking X keeps UI Vault running in the tray (quit from the tray icon's menu)", Location = new Point(20, 100), AutoSize = true };
+            tOptions.Controls.Add(new Label { Text = "When UI Vault starts", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 10), AutoSize = true });
+            chkStartWindows = new CheckBox { Text = "Start UI Vault when Windows starts", Location = new Point(20, 32), AutoSize = true };
+            chkStartMin = new CheckBox { Text = "Start minimized to the system tray", Location = new Point(20, 54), AutoSize = true };
+            chkAutoBackup = new CheckBox { Text = "Back up automatically (skipped if WoW is already running)", Location = new Point(20, 76), AutoSize = true };
+            chkUpdates = new CheckBox { Text = "Check GitHub for a new version of UI Vault", Location = new Point(20, 98), AutoSize = true };
             chkStartWindows.CheckedChanged += (a, b) => SetStartWithWindows(chkStartWindows.Checked);
             chkStartMin.CheckedChanged += (a, b) => { settings.StartMinimized = chkStartMin.Checked; settings.Save(); };
+            chkAutoBackup.CheckedChanged += (a, b) => { settings.AutoBackupOnStart = chkAutoBackup.Checked; settings.Save(); };
+            chkUpdates.CheckedChanged += (a, b) => { settings.CheckForUpdates = chkUpdates.Checked; settings.Save(); };
+            var tips = new ToolTip();
+            tips.SetToolTip(chkAutoBackup, "Backs up what's ticked on the Back up tab every time UI Vault opens. With \"Start UI Vault when Windows starts\", that's a fresh backup every time you log in to Windows.");
+
+            tOptions.Controls.Add(new Label { Text = "System tray", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 126), AutoSize = true });
+            chkMinTray = new CheckBox { Text = "Minimize to the system tray instead of the taskbar", Location = new Point(20, 148), AutoSize = true };
+            chkCloseTray = new CheckBox { Text = "Clicking X keeps UI Vault running in the tray (quit from the tray icon's menu)", Location = new Point(20, 170), AutoSize = true };
             chkMinTray.CheckedChanged += (a, b) => { settings.MinimizeToTray = chkMinTray.Checked; settings.Save(); };
             chkCloseTray.CheckedChanged += (a, b) => { settings.CloseToTray = chkCloseTray.Checked; settings.Save(); };
-            tOptions.Controls.Add(new Label
-            {
-                Text = "Sitting in the tray never makes backups. They happen when you click Back Up Now, or at startup if you switched that on (Back up tab).",
-                Location = new Point(20, 124), Size = new Size(710, 20), AutoEllipsis = true, ForeColor = SystemColors.GrayText
-            });
 
-            tOptions.Controls.Add(new Label { Text = "Updates", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 152), AutoSize = true });
-            chkUpdates = new CheckBox { Text = "Check GitHub for a new version every time UI Vault starts", Location = new Point(20, 174), AutoSize = true };
-            chkUpdates.CheckedChanged += (a, b) => { settings.CheckForUpdates = chkUpdates.Checked; settings.Save(); };
             btnCheckUpdates = new Button { Text = "Check for Updates Now", Location = new Point(20, 198), Size = new Size(170, 28) };
             btnCheckUpdates.Click += (a, b) => CheckUpdates(false);
             lblUpdate = new Label { Text = "You have version " + AppVersion + ".", Location = new Point(200, 204), Size = new Size(520, 20), AutoEllipsis = true };
-            tOptions.Controls.AddRange(new Control[] { chkStartWindows, chkStartMin, chkMinTray, chkCloseTray, chkUpdates, btnCheckUpdates, lblUpdate });
+            tOptions.Controls.AddRange(new Control[] { chkStartWindows, chkStartMin, chkAutoBackup, chkUpdates, chkMinTray, chkCloseTray, btnCheckUpdates, lblUpdate });
 
             // --- Bottom
             progress = new ProgressBar { Location = new Point(12, 380), Size = new Size(650, 22), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Maximum = 1000 };
@@ -469,7 +466,7 @@ namespace UIVault
             }
             try
             {
-                Log("Automatic backup (runs every time UI Vault starts; turn it off on the Back up tab).");
+                Log("Automatic backup (runs every time UI Vault starts; turn it off on the Options tab).");
                 await DoBackup(ct, true);
             }
             catch (OperationCanceledException) { throw; }
