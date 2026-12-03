@@ -168,24 +168,70 @@ namespace UIVault
             return list.OrderBy(f => f.Folder.Equals("_retail_", StringComparison.OrdinalIgnoreCase) ? 0 : 1).ToList();
         }
 
-        public static List<string> RunningWowProcesses()
+        // The actual game executables Blizzard ships (without ".exe").
+        static readonly HashSet<string> GameExeNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            var names = new List<string>();
+            "Wow", "WowT", "WowB", "WowClassic", "WowClassicT", "WowClassicB",
+            "Wow-64", "WowT-64", "WowB-64", "WowClassic-64"
+        };
+
+        // Things that live in the WoW folder but aren't the game itself.
+        static readonly HashSet<string> NotTheGame = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "WowVoiceProxy", "BlizzardError", "Battle.net", "Agent", "Blizzard Battle.net"
+        };
+
+        /// <summary>True for the real game exe names only. Addon managers like WowUp or WoWthing don't count.</summary>
+        public static bool IsGameExeName(string processName)
+        {
+            return !string.IsNullOrEmpty(processName) && GameExeNames.Contains(processName);
+        }
+
+        /// <summary>
+        /// Finds a running WoW game client: either a known game exe name, or any program that's
+        /// running from inside the chosen WoW folder (catches custom/private-server clients).
+        /// </summary>
+        public static List<string> RunningWowProcesses(string wowRoot)
+        {
+            var found = new List<string>();
+            string root = null;
             try
             {
-                foreach (var p in Process.GetProcesses())
-                {
-                    string n;
-                    try { n = p.ProcessName; } catch { continue; }
-                    if (n.StartsWith("Wow", StringComparison.OrdinalIgnoreCase) &&
-                        !n.StartsWith("UIVault", StringComparison.OrdinalIgnoreCase) &&
-                        !n.Equals("WowVoiceProxy", StringComparison.OrdinalIgnoreCase))
-                        names.Add(n);
-                    p.Dispose();
-                }
+                if (!string.IsNullOrWhiteSpace(wowRoot) && Directory.Exists(wowRoot))
+                    root = Path.GetFullPath(wowRoot).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
             }
             catch { }
-            return names.Distinct().ToList();
+
+            int self = Process.GetCurrentProcess().Id;
+            Process[] all;
+            try { all = Process.GetProcesses(); } catch { return found; }
+
+            foreach (var p in all)
+            {
+                try
+                {
+                    if (p.Id == self) continue;
+                    string name = p.ProcessName;
+                    if (NotTheGame.Contains(name)) continue;
+
+                    if (IsGameExeName(name))
+                    {
+                        found.Add(name + ".exe");
+                        continue;
+                    }
+
+                    if (root != null)
+                    {
+                        string exe = null;
+                        try { exe = p.MainModule.FileName; } catch { } // some system processes deny access
+                        if (exe != null && exe.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                            found.Add(Path.GetFileName(exe));
+                    }
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            return found.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         // ---------------- Backup ----------------

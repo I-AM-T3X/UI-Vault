@@ -2,7 +2,7 @@
 
 A small Windows app that backs up and restores your World of Warcraft `Interface` and `WTF` folders, so your addons, addon settings, keybinds and macros are one click away from safe.
 
-![version](https://img.shields.io/badge/version-0.0.0.2-informational)
+![version](https://img.shields.io/badge/version-0.0.0.3-informational)
 
 ## Features
 
@@ -27,7 +27,7 @@ Pick **one** of these two ways.
 ### Way 1: Download it ready-made (easiest)
 
 1. Go to the [Releases page](https://github.com/I-AM-T3X/UIVault/releases).
-2. Under **Assets**, download **`UIVault-v0.0.0.2.zip`**. Don't click "Source code"; that's the other way.
+2. Under **Assets**, download **`UIVault-v0.0.0.3.zip`**. Don't click "Source code"; that's the other way.
 3. Right-click the zip, choose **Extract All...**, then click **Extract**.
 4. Open the extracted folder and double-click **`UIVault.exe`**.
 
@@ -93,7 +93,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 - `scripts\build.cmd` builds `dist\UIVault.exe` using the C# compiler built into Windows (.NET Framework 4.x). `scripts\build.cmd test` also runs the tests in `tests\Tests.cs`.
 - `scripts\Sign-UIVault.ps1` takes `-Path`, `-Name` (publisher name, defaults to your Windows user name), `-Remove` and `-NoPause`.
 - The icon is drawn by `tools/make_icon.py` (needs Python and Pillow), which writes `src/UIVault.ico`.
-- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.3`, or publishing a release with a new tag, attaches `UIVault-<tag>.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
+- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.4`, or publishing a release with a new tag, attaches `UIVault-<tag>.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
 
 ### Where things are stored
 

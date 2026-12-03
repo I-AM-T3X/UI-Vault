@@ -392,7 +392,7 @@ namespace UIVault
             if (dir == null || !Directory.Exists(dir)) throw new Exception("Pick your World of Warcraft folder and version first.");
             if (!chkInterface.Checked && !chkWtf.Checked) throw new Exception("Tick Interface, WTF, or both.");
 
-            var running = BackupEngine.RunningWowProcesses();
+            var running = BackupEngine.RunningWowProcesses(txtRoot.Text.Trim());
             if (running.Count > 0 && MessageBox.Show(this,
                     "WoW is running (" + string.Join(", ", running) + ").\n\nWoW only writes addon settings to WTF when you log out or /reload, " +
                     "so this backup may miss your latest changes. Back up anyway?", "UI Vault", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -467,7 +467,7 @@ namespace UIVault
             if (dir == null || !Directory.Exists(dir)) throw new Exception("Pick your World of Warcraft folder and version first.");
             if (!chkRInterface.Checked && !chkRWtf.Checked) throw new Exception("Tick Restore Interface, Restore WTF, or both.");
 
-            var running = BackupEngine.RunningWowProcesses();
+            var running = BackupEngine.RunningWowProcesses(txtRoot.Text.Trim());
             if (running.Count > 0)
                 throw new Exception("Please close WoW first (" + string.Join(", ", running) + "). WoW overwrites WTF when it exits, which would undo the restore.");
 

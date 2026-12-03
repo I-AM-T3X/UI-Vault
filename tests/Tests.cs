@@ -106,6 +106,11 @@ static class Tests
         Check(del.Count == 2 && del.All(d => d.Contains("2026-12-01") || d.Contains("2026-12-02")), "Pruning keeps newest 4 retail, ignores other versions/pre-restore/random: " + string.Join(", ", del));
         Check(BackupEngine.PickForPruning(names2, n => n, BackupEngine.Prefix, "retail", 0).Count == 0, "Keep=0 deletes nothing");
 
+        // WoW process detection: real game exes only
+        Check(BackupEngine.IsGameExeName("Wow") && BackupEngine.IsGameExeName("WowClassic") && BackupEngine.IsGameExeName("wowt"), "Game exe names are recognized");
+        Check(!BackupEngine.IsGameExeName("WowUp-CF") && !BackupEngine.IsGameExeName("WoWthing Sync") && !BackupEngine.IsGameExeName("WowVoiceProxy") && !BackupEngine.IsGameExeName("UIVault"), "Addon managers and helpers are not treated as the game");
+        Check(BackupEngine.RunningWowProcesses(wow).Count == 0, "No false positives when WoW isn't running");
+
         // JSON helpers
         var j = Json.Parse("{\"files\":[{\"id\":\"a\",\"size\":\"123\"}],\"value\":[{\"size\":4567890123}],\"user\":{\"emailAddress\":\"x@y.z\"}}");
         Check(j.Arr("files").First().Long("size") == 123 && j.Arr("value").First().Long("size") == 4567890123L && j.Obj("user").Str("emailAddress") == "x@y.z", "JSON helpers handle string + numeric sizes and nested objects");
