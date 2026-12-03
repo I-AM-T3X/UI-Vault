@@ -20,7 +20,7 @@ namespace UIVault
         CheckBox chkInterface, chkWtf; TextBox txtLocal; NumericUpDown numKeep; Button btnBackup;
         // restore tab
         Label lblRestoreDir; ListView lvBackups; CheckBox chkRInterface, chkRWtf, chkSafety;
-        Button btnRestore, btnDelete, btnRefresh;
+        Button btnRestore, btnDelete, btnRefresh, btnFixOrder;
         // options tab
         CheckBox chkMinTray, chkCloseTray, chkUpdates;
         Button btnCheckUpdates; Label lblUpdate;
@@ -128,7 +128,10 @@ namespace UIVault
             tBackup.Controls.AddRange(new Control[] { chkInterface, chkWtf, txtLocal, btnLocal, numKeep, btnBackup, btnOpen });
 
             // Restore tab
-            lblRestoreDir = new Label { Location = new Point(14, 15), Size = new Size(620, 20), AutoEllipsis = true };
+            lblRestoreDir = new Label { Location = new Point(14, 15), Size = new Size(442, 20), AutoEllipsis = true };
+            btnFixOrder = new Button { Text = "Fix Character Order", Location = new Point(464, 10), Size = new Size(172, 27) };
+            btnFixOrder.Click += async (a, b) => await RunOp(DoFixCharacterOrder);
+            new ToolTip().SetToolTip(btnFixOrder, "WoW sometimes resets your character select order. This puts back the order WoW saved just before the reset.");
             btnRefresh = new Button { Text = "Refresh", Location = new Point(644, 10), Size = new Size(88, 27) };
             btnRefresh.Click += (a, b) => RefreshList();
 
@@ -151,7 +154,7 @@ namespace UIVault
             btnDelete.Click += async (a, b) => await RunOp(DoDelete);
             btnRestore = new Button { Text = "Restore Selected", Font = new Font(Font, FontStyle.Bold), Location = new Point(574, 190), Size = new Size(158, 40) };
             btnRestore.Click += async (a, b) => await RunOp(DoRestore);
-            tRestore.Controls.AddRange(new Control[] { lblRestoreDir, btnRefresh, lvBackups, chkRInterface, chkRWtf, chkSafety, btnDelete, btnRestore });
+            tRestore.Controls.AddRange(new Control[] { lblRestoreDir, btnFixOrder, btnRefresh, lvBackups, chkRInterface, chkRWtf, chkSafety, btnDelete, btnRestore });
 
             // Options tab
             tOptions.Controls.Add(new Label { Text = "System tray", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 14), AutoSize = true });
@@ -391,7 +394,7 @@ namespace UIVault
 
         void SetBusy(bool on)
         {
-            foreach (Control c in new Control[] { btnBackup, btnRestore, btnDelete, btnRefresh, cboFlavor, txtRoot, tabs.TabPages[0] })
+            foreach (Control c in new Control[] { btnBackup, btnRestore, btnDelete, btnRefresh, btnFixOrder, cboFlavor, txtRoot, tabs.TabPages[0] })
                 c.Enabled = !on;
             trayBackup.Enabled = !on;
             btnCancel.Enabled = on;
@@ -563,6 +566,51 @@ namespace UIVault
                 }
             }
             catch { }
+        }
+
+        async Task DoFixCharacterOrder(CancellationToken ct)
+        {
+            var dir = GameDir;
+            if (dir == null || !Directory.Exists(dir)) throw new Exception("Pick your World of Warcraft folder and version first.");
+
+            var running = BackupEngine.RunningWowProcesses(txtRoot.Text.Trim());
+            if (running.Count > 0)
+                throw new Exception("Please close WoW first (" + string.Join(", ", running) + "). WoW rewrites the character order when it closes, which would undo the fix.");
+
+            var fixes = await Task.Run(() => WowFixes.FindCharacterOrderFixes(dir), ct);
+            if (fixes.Count == 0)
+            {
+                MessageBox.Show(this, "WoW hasn't saved an earlier character order (no character-list-order .old file) for " + CurrentFlavor.Display +
+                    ", so there's nothing to put back.", "Fix Character Order", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var todo = fixes.Where(f => !f.AlreadySame).ToList();
+            if (todo.Count == 0)
+            {
+                MessageBox.Show(this, "Your character order already matches the order WoW saved before, so there's nothing to fix.",
+                    "Fix Character Order", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            string accounts = string.Join("\n", todo.Select(f => "  \u2022 " + f.Account + "  (order saved " + f.OldDate.ToString("yyyy-MM-dd h:mm tt") + ")"));
+            if (MessageBox.Show(this,
+                    "This puts back the character order WoW saved just before it last reset, for:\n\n" + accounts +
+                    "\n\nYour current order is kept as a copy (character-list-order.txt" + WowFixes.BeforeFixSuffix + "), so you can undo this." +
+                    "\n\nContinue?", "Fix Character Order", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
+            foreach (var f in todo)
+            {
+                await Task.Run(() => WowFixes.ApplyCharacterOrderFix(f), ct);
+                Log("Fixed character order for " + f.Account + " (used WoW's saved copy from " + f.OldDate.ToString("yyyy-MM-dd h:mm tt") + ").");
+            }
+            Status("Character order fixed.", 1);
+            MessageBox.Show(this,
+                "Character order fixed." +
+                "\n\nTo make it stick: when you're done playing, go back to character select, click Back to reach the login screen, and close the game from there. " +
+                "Closing WoW while logged into a character is what usually makes WoW reset the order.",
+                "Fix Character Order", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         // =============================================================== updates

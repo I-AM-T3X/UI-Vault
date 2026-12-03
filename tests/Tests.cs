@@ -170,6 +170,26 @@ static class Tests
         Check(Snapshot(retail) == before2, "...and everything is put back");
         Directory.Delete(Path.Combine(retail, "Interface/AddOns/Changed"), true);
 
+        // Fix Character Order: put WoW's .old order back
+        string acct = Path.Combine(retail, "WTF/Account/HEPH");
+        File.WriteAllText(Path.Combine(acct, "character-list-order.txt"), "Version: 2\nBORKED\n");
+        File.WriteAllText(Path.Combine(acct, "character-list-order.txt.old"), "Version: 2\nGOOD ORDER\n");
+        Directory.CreateDirectory(Path.Combine(retail, "WTF/Account/OTHER"));
+        File.WriteAllText(Path.Combine(retail, "WTF/Account/OTHER/character-list-order.txt"), "same");
+        File.WriteAllText(Path.Combine(retail, "WTF/Account/OTHER/character-list-order.old"), "same");
+        Directory.CreateDirectory(Path.Combine(retail, "WTF/Account/NOOLD"));
+        var fixes = WowFixes.FindCharacterOrderFixes(retail);
+        Check(fixes.Count == 2 && fixes.Any(f => f.Account == "HEPH" && !f.AlreadySame) && fixes.Any(f => f.Account == "OTHER" && f.AlreadySame), "Finds .old order files under both names, per account");
+        WowFixes.ApplyCharacterOrderFix(fixes.First(f => f.Account == "HEPH"));
+        Check(File.ReadAllText(Path.Combine(acct, "character-list-order.txt")).Contains("GOOD ORDER"), "Fix puts the .old order back");
+        Check(File.ReadAllText(Path.Combine(acct, "character-list-order.txt.uivault-before-fix")).Contains("BORKED"), "Fix keeps a copy of the replaced order");
+        Check(File.Exists(Path.Combine(acct, "character-list-order.txt.old")), "Fix leaves WoW's .old file in place");
+        Check(WowFixes.FindCharacterOrderFixes(retail).All(f => f.AlreadySame), "After the fix there's nothing left to fix");
+        Check(WowFixes.FindCharacterOrderFixes(Path.Combine(root, "nope")).Count == 0, "No WTF folder: nothing found, no crash");
+        Directory.Delete(Path.Combine(retail, "WTF/Account/OTHER"), true);
+        Directory.Delete(Path.Combine(retail, "WTF/Account/NOOLD"), true);
+        foreach (var f in new[] { "character-list-order.txt.old", "character-list-order.txt.uivault-before-fix" }) File.Delete(Path.Combine(acct, f));
+
         // Retention
         var names2 = new List<string>();
         for (int i = 0; i < 6; i++) names2.Add(BackupEngine.MakeFileName(BackupEngine.Prefix, "retail", new DateTime(2026, 12, 1 + i, 10, 0, 0)));
