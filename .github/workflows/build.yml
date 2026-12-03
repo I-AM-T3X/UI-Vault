@@ -18,7 +18,7 @@ jobs:
 
       - name: Build and test
         shell: cmd
-        run: build.cmd test
+        run: scripts\build.cmd test
 
       - name: Package
         shell: pwsh
@@ -42,4 +42,10 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" "$env:ZIP_NAME" "$env:ZIP_NAME.sha256" --title "UI Vault $env:GITHUB_REF_NAME" --generate-notes
+        run: |
+          gh release view "$env:GITHUB_REF_NAME" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "$env:GITHUB_REF_NAME" "$env:ZIP_NAME" "$env:ZIP_NAME.sha256" --clobber
+          } else {
+            gh release create "$env:GITHUB_REF_NAME" "$env:ZIP_NAME" "$env:ZIP_NAME.sha256" --title "UI Vault $env:GITHUB_REF_NAME" --generate-notes
+          }

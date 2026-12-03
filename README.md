@@ -2,7 +2,7 @@
 
 A small Windows app that backs up and restores your World of Warcraft `Interface` and `WTF` folders, so your addons, addon settings, keybinds and macros are one click away from safe.
 
-![version](https://img.shields.io/badge/version-0.0.0.1-informational)
+![version](https://img.shields.io/badge/version-0.0.0.2-informational)
 
 ## Features
 
@@ -14,72 +14,88 @@ A small Windows app that backs up and restores your World of Warcraft `Interface
   - It won't restore while WoW is running, since WoW rewrites WTF when it closes.
 - **Keeps things tidy.** "Keep the newest N" removes older backups for that WoW version.
 - **Lives in the system tray.** Minimizing tucks it next to the clock. Right-click the icon for **Back Up Now**.
-- **One small exe.** It runs on Windows 10 and 11 with nothing to install (it uses .NET Framework 4.8, which Windows already has).
+- **One small exe.** It runs on Windows 10 and 11 with nothing to install.
 
 `Cache`, `Fonts`, `Screenshots` and `Logs` are left out; it only touches `Interface` and `WTF`.
 
-## Download
+---
 
-Grab the latest zip from [Releases](https://github.com/I-AM-T3X/UIVault/releases), unzip it anywhere, and run `UIVault.exe`.
+## Getting UI Vault
 
-Each release also has a `.sha256` file if you want to check the download:
+Pick **one** of these two ways.
+
+### Way 1: Download it ready-made (easiest)
+
+1. Go to the [Releases page](https://github.com/I-AM-T3X/UIVault/releases).
+2. Under **Assets**, download **`UIVault-v0.0.0.2.zip`**. Don't click "Source code"; that's the other way.
+3. Right-click the zip, choose **Extract All...**, then click **Extract**.
+4. Open the extracted folder and double-click **`UIVault.exe`**.
+
+Windows will probably show a blue **"Windows protected your PC"** box the first time, because the app isn't signed with a paid certificate. Click **More info**, then **Run anyway**.
+
+Want your copy signed? Double-click **`Sign-UIVault.cmd`** in that same folder. See [About signing](#about-signing) first.
+
+### Way 2: Build it yourself (one double-click)
+
+This builds the app from the code on your own PC. You don't need to install anything; Windows already has everything it needs.
+
+1. On this page, click the green **Code** button, then **Download ZIP**.
+2. Right-click the downloaded zip, choose **Extract All...**, then click **Extract**.
+   (Important: don't run anything from *inside* the zip. Extract it first.)
+3. Open the extracted folder and double-click **`Build UI Vault.cmd`**.
+4. Follow along in the window. It will:
+   - build `UIVault.exe`,
+   - ask if you want to sign it (optional; see [About signing](#about-signing)),
+   - put the finished **`UIVault.exe`** right there in the main folder,
+   - offer to open it for you.
+
+That's it. Run `Build UI Vault.cmd` again any time you download a newer version of the code.
+
+---
+
+## About signing
+
+Signing is optional. UI Vault works the same either way.
+
+**What it does:** puts your name on the exe as the publisher. If the file ever gets changed by anything, Windows will show the signature as invalid. Check it any time: right-click `UIVault.exe` > **Properties** > **Digital Signatures**.
+
+**What it doesn't do:** it isn't a "real" certificate from a company like DigiCert. It's only trusted on **your** PC, so it won't change anything for other people.
+
+**What you'll see:** Windows pops up a **Security Warning** saying it's about to install a certificate it can't verify. That's expected: it's your own certificate. Click **Yes**. If you click No, signing won't work, and you can just run it again.
+
+**What it changes on your PC:** it adds one certificate to your Windows user account (not system-wide). The key that goes with it is locked to your PC and can't be copied off. To remove it, open the UI Vault folder, click the address bar, type `powershell`, press Enter, and run:
 
 ```powershell
-Get-FileHash .\UIVault-v0.0.0.1.zip -Algorithm SHA256
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -Remove
 ```
 
-### "Windows protected your PC"
+(If you used Way 1, leave off `scripts\`.) Your exe stays signed, but your PC stops trusting that certificate.
 
-The release exe isn't signed with a paid certificate, so Windows SmartScreen will warn you the first time. Click **More info**, then **Run anyway**. If you'd rather not, you can [build it yourself](#build-it-yourself) or [self-sign your copy](#self-signing-your-copy-optional).
+---
 
-## Self-signing your copy (optional)
+## Troubleshooting
 
-The download includes `Sign-UIVault.cmd`. Double-click it and it will:
+| What happened | What to do |
+|---|---|
+| **"I can't find UI Vault's code next to this file"** | You ran `Build UI Vault.cmd` from inside the zip. Right-click the zip > **Extract All...**, then run it from the extracted folder. |
+| **"UI Vault is running right now"** | Close UI Vault. If it's in the system tray (by the clock), right-click its icon > **Exit**. Then press a key in the setup window. |
+| **Signing didn't work** | Usually means **No** was clicked on the Windows security popup. Run `Build UI Vault.cmd` again and click **Yes**. Or skip signing; the app still works. |
+| **"Couldn't copy UIVault.exe into this folder"** | Move the whole UI Vault folder somewhere you own, like your Desktop or Documents, not Program Files. |
+| **A window flashes red and closes** | Use `Build UI Vault.cmd` or `Sign-UIVault.cmd`, not the `.ps1` file directly. Those keep the window open. If signing failed, check `Sign-UIVault-log.txt` in the same folder. |
+| **"Windows protected your PC" when opening UIVault.exe** | Click **More info** > **Run anyway**. This happens with apps that aren't signed by a paid certificate. |
+| **The tray icon is hidden** | Click the **^** arrow by the clock. To keep it always visible, drag the icon onto the taskbar. |
+| **Something else** | [Open an issue](https://github.com/I-AM-T3X/UIVault/issues) and paste everything the window says. |
 
-1. Create a personal code-signing certificate for your Windows user. Its private key is locked to your PC and can't be exported.
-2. Tell your PC to trust that certificate. Windows will show a security prompt; click **Yes**.
-3. Sign `UIVault.exe` with it.
+---
 
-Afterwards, right-click `UIVault.exe` > **Properties** > **Digital Signatures** shows it signed by you. If the file is ever changed, by anything, Windows will report the signature as invalid.
+## For developers
 
-Some things to know before you run it:
+- `scripts\build.cmd` builds `dist\UIVault.exe` using the C# compiler built into Windows (.NET Framework 4.x). `scripts\build.cmd test` also runs the tests in `tests\Tests.cs`.
+- `scripts\Sign-UIVault.ps1` takes `-Path`, `-Name` (publisher name, defaults to your Windows user name), `-Remove` and `-NoPause`.
+- The icon is drawn by `tools/make_icon.py` (needs Python and Pillow), which writes `src/UIVault.ico`.
+- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.3`, or publishing a release with a new tag, attaches `UIVault-<tag>.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
 
-- **It's only trusted on your PC.** Self-signing doesn't make the exe trusted anywhere else, and it doesn't change SmartScreen for other people. It's a way to lock down your own copy.
-- **It adds a trusted certificate to your Windows user account.** Anything signed with that key would be trusted on your PC. The key never leaves your machine, but if you'd rather not keep it around, undo everything with:
-
-  ```powershell
-  .\Sign-UIVault.ps1 -Remove
-  ```
-
-- **You can pick the publisher name.** It defaults to your Windows user name. To use your own:
-
-  ```powershell
-  .\Sign-UIVault.ps1 -Name "Your Name"
-  ```
-
-## Build it yourself
-
-You don't need Visual Studio. Windows already ships with the C# compiler this uses.
-
-```cmd
-git clone https://github.com/I-AM-T3X/UIVault.git
-cd UIVault
-build.cmd
-```
-
-That builds `dist\UIVault.exe`. To also run the tests, use `build.cmd test`. The signing scripts are copied into `dist` too, so you can sign what you built:
-
-```cmd
-dist\Sign-UIVault.cmd
-```
-
-The icon is drawn by `tools/make_icon.py` (needs Python and Pillow), which writes `src/UIVault.ico`.
-
-## How releases are made
-
-Every push is built and tested by GitHub Actions on Windows (see `.github/workflows/build.yml`). Pushing a tag like `v0.0.0.2` builds the exe, zips it with the signing scripts, and publishes a GitHub Release with a SHA-256 checksum. Remember to bump the version in `src/AssemblyInfo.cs` first.
-
-## Where things are stored
+### Where things are stored
 
 | What | Where |
 |---|---|
