@@ -69,6 +69,18 @@ namespace UIVault
             File.SetLastWriteTime(fix.CurrentPath, DateTime.Now);
         }
 
+        /// <summary>True if the TradeSkillMaster addon (or its desktop-app helper) is installed for this WoW version.</summary>
+        public static bool HasTradeSkillMaster(string gameDir)
+        {
+            try
+            {
+                var addons = Path.Combine(Path.Combine(gameDir ?? "", "Interface"), "AddOns");
+                return Directory.Exists(Path.Combine(addons, "TradeSkillMaster")) ||
+                       Directory.Exists(Path.Combine(addons, "TradeSkillMaster_AppHelper"));
+            }
+            catch { return false; }
+        }
+
         static bool SameBytes(string a, string b)
         {
             var fa = new FileInfo(a);

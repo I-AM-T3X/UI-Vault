@@ -2,7 +2,7 @@
 
 A small Windows app that backs up and restores your World of Warcraft `Interface` and `WTF` folders, so your addons, addon settings, keybinds and macros are one click away from safe.
 
-![version](https://img.shields.io/badge/version-0.0.0.9-informational)
+![version](https://img.shields.io/badge/version-0.0.0.11-informational)
 
 ### [⬇ Download UI Vault](https://github.com/I-AM-T3X/UI-Vault/releases/latest/download/UIVault.zip)
 
@@ -18,9 +18,10 @@ Always the newest version. Unzip it and run `UIVault.exe`. Details below.
   - Optionally saves your current setup as a `PreRestore` zip first, so any restore can be undone.
   - It won't restore while WoW is running, since WoW rewrites WTF when it closes.
 - **Keeps things tidy.** "Keep the newest N" removes older backups for that WoW version.
-- **Updates itself.** UI Vault checks GitHub once a day when it starts. When there's a new version it shows you what's new and, if you say yes, downloads it, checks it against its checksum, and restarts. Your backups and settings stay put.
-- **Fixes a reset character order.** WoW sometimes scrambles your character select order. One click puts back the order WoW saved before the reset.
+- **Updates itself.** UI Vault checks GitHub every time it starts. When there's a new version it shows you what's new and, if you say yes, downloads it, checks it against its checksum, and restarts. Your backups and settings stay put.
+- **Fixes a reset character order.** WoW sometimes scrambles your character select order. One click on the **Fixes** tab puts back the order WoW saved before the reset.
 - **Lives in the system tray.** Minimizing tucks it next to the clock. Right-click the icon for **Back Up Now**.
+- **Can start with Windows**, straight into the tray if you like. Both are switches on the **Options** tab.
 - **One small exe.** It runs on Windows 10 and 11 with nothing to install.
 
 `Cache`, `Fonts`, `Screenshots` and `Logs` are left out; it only touches `Interface` and `WTF`.
@@ -85,7 +86,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 ## About updates
 
 - **What it contacts:** only GitHub. It reads this repo's latest release from `api.github.com` and downloads `UIVault.zip` from the release. Nothing about you or your PC is sent.
-- **When:** once a day at most, when UI Vault starts. Turn that off under **Options** if you'd rather only check by hand.
+- **When:** every time UI Vault starts. Turn that off under **Options** if you'd rather only check by hand.
 - **Safety:** the download is checked against the release's SHA-256 checksum before anything is touched. If it doesn't match, the update is cancelled and nothing changes.
 - **Signed copies:** if you self-signed your copy, the update signs the new version with your same certificate, with no popups.
 - **Pre-releases are skipped.** Only full releases count as updates.
@@ -106,8 +107,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 | **A window flashes red and closes** | Use `Build UI Vault.cmd` or `Sign-UIVault.cmd`, not the `.ps1` file directly. Those keep the window open. If signing failed, check `Sign-UIVault-log.txt` in the same folder. |
 | **"Windows protected your PC" when opening UIVault.exe** | Click **More info** > **Run anyway**. This happens with apps that aren't signed by a paid certificate. |
 | **"Couldn't reach GitHub to check for updates"** | Your internet or a firewall blocked it. UI Vault works fine without it; try **Check for Updates Now** later, or download from the Releases page. |
-| **My character select order got reset** | That's a WoW bug, and it happens with or without UI Vault. Close WoW, then click **Fix Character Order** on the Restore tab. It puts back the order WoW saved just before the reset, and keeps a copy of the current one so you can undo it. To make the order stick, leave WoW through the login screen: character select > **Back** > close the game. |
+| **My character select order got reset** | That's a WoW bug, and it happens with or without UI Vault. Close WoW, then open the **Fixes** tab and click **Fix Character Order**. It puts back the order WoW saved just before the reset, and keeps a copy of the current one so you can undo it. To make the order stick, leave WoW through the login screen: character select > **Back** > close the game. |
 | **The log says a file "was updated by another program during the restore"** | Usually the TradeSkillMaster desktop app, which keeps rewriting `TradeSkillMaster_AppHelper\AppData.lua` with fresh prices. That's fine: UI Vault keeps the newer version and finishes the restore. |
+| **UI Vault starts but no window appears** | **Start minimized to the system tray** is on, so it's waiting in the tray by the clock. Click its icon to open it, or turn that switch off on the **Options** tab. |
+| **I want UI Vault to stop starting with Windows** | Untick **Start UI Vault when Windows starts** on the **Options** tab. You can also turn it off in Task Manager > **Startup apps**. |
+| **I use TradeSkillMaster (TSM) and my TSM data looks off after a restore** | The TSM desktop app needs to resync with your restored TSM data. Give it a few minutes with the TSM app open. If it still looks wrong, open the TSM app and restore TSM from one of its own backups. |
 | **The tray icon is hidden** | Click the **^** arrow by the clock. To keep it always visible, drag the icon onto the taskbar. |
 | **Something else** | [Open an issue](https://github.com/I-AM-T3X/UI-Vault/issues) and paste everything the window says. |
 
@@ -118,7 +122,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 - `scripts\build.cmd` builds `dist\UIVault.exe` using the C# compiler built into Windows (.NET Framework 4.x). `scripts\build.cmd test` also runs the tests in `tests\Tests.cs`.
 - `scripts\Sign-UIVault.ps1` takes `-Path`, `-Name` (publisher name, defaults to your Windows user name), `-Remove` and `-NoPause`.
 - The icon is drawn by `tools/make_icon.py` (needs Python and Pillow), which writes `src/UIVault.ico`.
-- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.1.0`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
+- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.12`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
 
 ### Where things are stored
 

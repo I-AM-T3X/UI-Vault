@@ -16,11 +16,13 @@ namespace UIVault
         const string ShowEventName = "UIVault-ShowWindow-7f3c";
 
         public static bool JustUpdated;
+        public static bool StartedByWindows;
 
         [STAThread]
         static void Main(string[] args)
         {
             JustUpdated = args.Any(a => a.Equals("--updated", StringComparison.OrdinalIgnoreCase));
+            StartedByWindows = args.Any(a => a.Equals(WindowsStartup.StartupArg, StringComparison.OrdinalIgnoreCase));
 
             // GitHub requires TLS 1.2+. Older .NET Framework defaults may not include it.
             try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { }

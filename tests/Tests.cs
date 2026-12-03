@@ -190,6 +190,21 @@ static class Tests
         Directory.Delete(Path.Combine(retail, "WTF/Account/NOOLD"), true);
         foreach (var f in new[] { "character-list-order.txt.old", "character-list-order.txt.uivault-before-fix" }) File.Delete(Path.Combine(acct, f));
 
+        // Start with Windows (current user's Run key)
+        bool wasOn = WindowsStartup.IsEnabled();
+        WindowsStartup.Set(true, @"C:\Old Place\UIVault.exe");
+        Check(WindowsStartup.IsEnabled(), "Start with Windows can be turned on");
+        WindowsStartup.RepairPath(@"C:\New Place\UIVault.exe");
+        using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+            Check(((string)k.GetValue(WindowsStartup.ValueName)) == "\"C:\\New Place\\UIVault.exe\" --startup", "Startup entry follows the exe if it's moved");
+        WindowsStartup.Set(false, "");
+        Check(!WindowsStartup.IsEnabled(), "Start with Windows can be turned off");
+        if (wasOn) WindowsStartup.Set(true, "UIVault.exe");
+
+        // TSM note only for people who have TSM
+        Check(WowFixes.HasTradeSkillMaster(retail), "TSM detected when TradeSkillMaster_AppHelper is installed");
+        Check(!WowFixes.HasTradeSkillMaster(Path.Combine(wow, "_classic_era_")), "No TSM note when TSM isn't installed");
+
         // Retention
         var names2 = new List<string>();
         for (int i = 0; i < 6; i++) names2.Add(BackupEngine.MakeFileName(BackupEngine.Prefix, "retail", new DateTime(2026, 12, 1 + i, 10, 0, 0)));

@@ -22,7 +22,9 @@ namespace UIVault
         Label lblRestoreDir; ListView lvBackups; CheckBox chkRInterface, chkRWtf, chkSafety;
         Button btnRestore, btnDelete, btnRefresh, btnFixOrder;
         // options tab
-        CheckBox chkMinTray, chkCloseTray, chkUpdates;
+        CheckBox chkMinTray, chkCloseTray, chkUpdates, chkStartWindows, chkStartMin;
+        Label lblFixStatus; TabPage tFixes;
+        bool startupDone, startHiddenPending, loadingState;
         Button btnCheckUpdates; Label lblUpdate;
         ToolStripMenuItem trayUpdate;
         UpdateInfo pendingUpdate;
@@ -92,7 +94,7 @@ namespace UIVault
             btnBrowse.Click += (a, b) => BrowseRoot();
             gWow.Controls.Add(new Label { Text = "Version:", Location = new Point(12, 59), AutoSize = true });
             cboFlavor = new ComboBox { Location = new Point(100, 56), Size = new Size(250, 23), DropDownStyle = ComboBoxStyle.DropDownList };
-            cboFlavor.SelectedIndexChanged += (a, b) => { UpdateFound(); settings.Flavor = CurrentFlavor == null ? null : CurrentFlavor.Folder; settings.Save(); };
+            cboFlavor.SelectedIndexChanged += (a, b) => { UpdateFound(); settings.Flavor = CurrentFlavor == null ? null : CurrentFlavor.Folder; settings.Save(); if (lblFixStatus != null && tabs.SelectedTab == tFixes) UpdateFixStatus(); };
             lblFound = new Label { Location = new Point(362, 59), Size = new Size(380, 20), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             gWow.Controls.AddRange(new Control[] { txtRoot, btnBrowse, cboFlavor, lblFound });
 
@@ -100,11 +102,17 @@ namespace UIVault
             tabs = new TabControl { Location = new Point(12, 108), Size = new Size(756, 262), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             var tBackup = new TabPage("Back up") { UseVisualStyleBackColor = true };
             var tRestore = new TabPage("Restore") { UseVisualStyleBackColor = true };
+            tFixes = new TabPage("Fixes") { UseVisualStyleBackColor = true };
             var tOptions = new TabPage("Options") { UseVisualStyleBackColor = true };
             tabs.TabPages.Add(tBackup);
             tabs.TabPages.Add(tRestore);
+            tabs.TabPages.Add(tFixes);
             tabs.TabPages.Add(tOptions);
-            tabs.SelectedIndexChanged += (a, b) => { if (tabs.SelectedTab == tRestore) RefreshList(); };
+            tabs.SelectedIndexChanged += (a, b) =>
+            {
+                if (tabs.SelectedTab == tRestore) RefreshList();
+                else if (tabs.SelectedTab == tFixes) UpdateFixStatus();
+            };
 
             // Backup tab
             tBackup.Controls.Add(new Label { Text = "What to back up", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 14), AutoSize = true });
@@ -128,10 +136,7 @@ namespace UIVault
             tBackup.Controls.AddRange(new Control[] { chkInterface, chkWtf, txtLocal, btnLocal, numKeep, btnBackup, btnOpen });
 
             // Restore tab
-            lblRestoreDir = new Label { Location = new Point(14, 15), Size = new Size(442, 20), AutoEllipsis = true };
-            btnFixOrder = new Button { Text = "Fix Character Order", Location = new Point(464, 10), Size = new Size(172, 27) };
-            btnFixOrder.Click += async (a, b) => await RunOp(DoFixCharacterOrder);
-            new ToolTip().SetToolTip(btnFixOrder, "WoW sometimes resets your character select order. This puts back the order WoW saved just before the reset.");
+            lblRestoreDir = new Label { Location = new Point(14, 15), Size = new Size(620, 20), AutoEllipsis = true };
             btnRefresh = new Button { Text = "Refresh", Location = new Point(644, 10), Size = new Size(88, 27) };
             btnRefresh.Click += (a, b) => RefreshList();
 
@@ -154,28 +159,54 @@ namespace UIVault
             btnDelete.Click += async (a, b) => await RunOp(DoDelete);
             btnRestore = new Button { Text = "Restore Selected", Font = new Font(Font, FontStyle.Bold), Location = new Point(574, 190), Size = new Size(158, 40) };
             btnRestore.Click += async (a, b) => await RunOp(DoRestore);
-            tRestore.Controls.AddRange(new Control[] { lblRestoreDir, btnFixOrder, btnRefresh, lvBackups, chkRInterface, chkRWtf, chkSafety, btnDelete, btnRestore });
+            tRestore.Controls.AddRange(new Control[] { lblRestoreDir, btnRefresh, lvBackups, chkRInterface, chkRWtf, chkSafety, btnDelete, btnRestore });
+
+            // Fixes tab
+            tFixes.Controls.Add(new Label { Text = "Character select order got scrambled?", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 14), AutoSize = true });
+            tFixes.Controls.Add(new Label
+            {
+                Text = "WoW sometimes resets the order of your characters on the character select screen. That's a WoW bug, not something " +
+                       "you did. WoW keeps a copy of your order from just before the reset, and this puts it back.",
+                Location = new Point(20, 38), Size = new Size(710, 36)
+            });
+            tFixes.Controls.Add(new Label
+            {
+                Text = "1.  Close WoW completely.\n2.  Click Fix Character Order below.\n3.  Start WoW. Your old order is back.",
+                Location = new Point(20, 80), Size = new Size(500, 52)
+            });
+            tFixes.Controls.Add(new Label
+            {
+                Text = "To stop it happening again: when you're done playing, go back to character select, click Back to reach the login screen, and close WoW from there.",
+                Location = new Point(20, 136), Size = new Size(710, 36), ForeColor = SystemColors.GrayText
+            });
+            btnFixOrder = new Button { Text = "Fix Character Order", Font = new Font(Font, FontStyle.Bold), Location = new Point(20, 180), Size = new Size(180, 34) };
+            btnFixOrder.Click += async (a, b) => { await RunOp(DoFixCharacterOrder); UpdateFixStatus(); };
+            lblFixStatus = new Label { Location = new Point(212, 189), Size = new Size(520, 20), AutoEllipsis = true };
+            tFixes.Controls.AddRange(new Control[] { btnFixOrder, lblFixStatus });
 
             // Options tab
-            tOptions.Controls.Add(new Label { Text = "System tray", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 14), AutoSize = true });
-            chkMinTray = new CheckBox { Text = "Minimize to the system tray instead of the taskbar", Location = new Point(20, 40), AutoSize = true };
-            chkCloseTray = new CheckBox { Text = "Clicking X keeps UI Vault running in the tray (quit from the tray icon's menu)", Location = new Point(20, 66), AutoSize = true };
+            tOptions.Controls.Add(new Label { Text = "Startup and system tray", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 12), AutoSize = true });
+            chkStartWindows = new CheckBox { Text = "Start UI Vault when Windows starts", Location = new Point(20, 34), AutoSize = true };
+            chkStartMin = new CheckBox { Text = "Start minimized to the system tray", Location = new Point(20, 56), AutoSize = true };
+            chkMinTray = new CheckBox { Text = "Minimize to the system tray instead of the taskbar", Location = new Point(20, 78), AutoSize = true };
+            chkCloseTray = new CheckBox { Text = "Clicking X keeps UI Vault running in the tray (quit from the tray icon's menu)", Location = new Point(20, 100), AutoSize = true };
+            chkStartWindows.CheckedChanged += (a, b) => SetStartWithWindows(chkStartWindows.Checked);
+            chkStartMin.CheckedChanged += (a, b) => { settings.StartMinimized = chkStartMin.Checked; settings.Save(); };
             chkMinTray.CheckedChanged += (a, b) => { settings.MinimizeToTray = chkMinTray.Checked; settings.Save(); };
             chkCloseTray.CheckedChanged += (a, b) => { settings.CloseToTray = chkCloseTray.Checked; settings.Save(); };
             tOptions.Controls.Add(new Label
             {
-                Text = "Running in the tray never backs anything up on its own. Backups only happen when you click Back Up Now, " +
-                       "here or from the tray icon's right-click menu.",
-                Location = new Point(20, 92), Size = new Size(700, 36), ForeColor = SystemColors.GrayText
+                Text = "UI Vault never backs anything up on its own, even in the tray. Backups only happen when you click Back Up Now.",
+                Location = new Point(20, 124), Size = new Size(710, 20), AutoEllipsis = true, ForeColor = SystemColors.GrayText
             });
 
-            tOptions.Controls.Add(new Label { Text = "Updates", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 134), AutoSize = true });
-            chkUpdates = new CheckBox { Text = "Check GitHub for a new version when UI Vault starts (once a day)", Location = new Point(20, 158), AutoSize = true };
+            tOptions.Controls.Add(new Label { Text = "Updates", Font = new Font(Font, FontStyle.Bold), Location = new Point(14, 152), AutoSize = true });
+            chkUpdates = new CheckBox { Text = "Check GitHub for a new version every time UI Vault starts", Location = new Point(20, 174), AutoSize = true };
             chkUpdates.CheckedChanged += (a, b) => { settings.CheckForUpdates = chkUpdates.Checked; settings.Save(); };
-            btnCheckUpdates = new Button { Text = "Check for Updates Now", Location = new Point(20, 186), Size = new Size(170, 28) };
+            btnCheckUpdates = new Button { Text = "Check for Updates Now", Location = new Point(20, 198), Size = new Size(170, 28) };
             btnCheckUpdates.Click += (a, b) => CheckUpdates(false);
-            lblUpdate = new Label { Text = "You have version " + AppVersion + ".", Location = new Point(200, 192), Size = new Size(520, 20), AutoEllipsis = true };
-            tOptions.Controls.AddRange(new Control[] { chkMinTray, chkCloseTray, chkUpdates, btnCheckUpdates, lblUpdate });
+            lblUpdate = new Label { Text = "You have version " + AppVersion + ".", Location = new Point(200, 204), Size = new Size(520, 20), AutoEllipsis = true };
+            tOptions.Controls.AddRange(new Control[] { chkStartWindows, chkStartMin, chkMinTray, chkCloseTray, chkUpdates, btnCheckUpdates, lblUpdate });
 
             // --- Bottom
             progress = new ProgressBar { Location = new Point(12, 380), Size = new Size(650, 22), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Maximum = 1000 };
@@ -291,6 +322,12 @@ namespace UIVault
             chkMinTray.Checked = settings.MinimizeToTray;
             chkCloseTray.Checked = settings.CloseToTray;
             chkUpdates.Checked = settings.CheckForUpdates;
+            chkStartMin.Checked = settings.StartMinimized;
+            loadingState = true;
+            chkStartWindows.Checked = WindowsStartup.IsEnabled();
+            loadingState = false;
+            if (chkStartWindows.Checked) WindowsStartup.RepairPath(Application.ExecutablePath);
+            startHiddenPending = settings.StartMinimized && !Program.JustUpdated; // after an update, come back the way the user left it
             numKeep.Value = Math.Max(0, Math.Min(999, settings.KeepLast));
             RefreshFlavors();
             Log("UI Vault " + AppVersion + " started. Settings are stored in " + AppSettings.AppDir);
@@ -308,6 +345,7 @@ namespace UIVault
             settings.MinimizeToTray = chkMinTray.Checked;
             settings.CloseToTray = chkCloseTray.Checked;
             settings.CheckForUpdates = chkUpdates.Checked;
+            settings.StartMinimized = chkStartMin.Checked;
             settings.KeepLast = (int)numKeep.Value;
             settings.Flavor = CurrentFlavor == null ? settings.Flavor : CurrentFlavor.Folder;
             settings.Save();
@@ -536,7 +574,16 @@ namespace UIVault
                 Log("  " + f + " was updated by another program during the restore (like the TSM desktop app), so its newer version was kept.");
             LogNotableFiles(zip, dir);
             Status("Restore complete. Your " + what + " now match " + e.Name, 1);
-            MessageBox.Show(this, "Restore complete.", "UI Vault", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string doneMsg = "Restore complete.";
+            if (WowFixes.HasTradeSkillMaster(dir))
+            {
+                doneMsg += "\n\nYou use TradeSkillMaster: the TSM desktop app needs to resync with your restored TSM data. " +
+                           "Give it a few minutes with the TSM app open. If your TSM data still looks wrong after that, open the TSM app " +
+                           "and restore TSM from one of its own backups.";
+                Log("Note: TradeSkillMaster is installed. The TSM desktop app needs a few minutes to resync after a restore, " +
+                    "or you can restore TSM from a backup inside the TSM app.");
+            }
+            MessageBox.Show(this, doneMsg, "UI Vault", MessageBoxButtons.OK, MessageBoxIcon.Information);
             UpdateFound();
             LoadList();
         }
@@ -613,23 +660,93 @@ namespace UIVault
                 "Fix Character Order", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
+        /// <summary>"Start minimized to the tray": skip showing the window on the very first Show.</summary>
+        protected override void SetVisibleCore(bool value)
+        {
+            if (value && startHiddenPending)
+            {
+                startHiddenPending = false;
+                ShowInTaskbar = false;
+                if (!IsHandleCreated) CreateHandle();
+                base.SetVisibleCore(false);
+                BeginInvoke(new Action(() =>
+                {
+                    OnStartup();
+                    if (!Program.StartedByWindows && !Program.JustUpdated)
+                        Notify("UI Vault is running in the tray. Click the icon to open it.", ToolTipIcon.Info);
+                }));
+                return;
+            }
+            base.SetVisibleCore(value);
+        }
+
+        void SetStartWithWindows(bool on)
+        {
+            if (loadingState) return;
+            try
+            {
+                WindowsStartup.Set(on, Application.ExecutablePath);
+                Log(on ? "UI Vault will start when Windows starts." : "UI Vault won't start with Windows anymore.");
+                if (on && !chkStartMin.Checked &&
+                    MessageBox.Show(this, "Also start UI Vault minimized to the tray, so it doesn't pop open every time you log in to Windows?",
+                        "Start with Windows", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                    chkStartMin.Checked = true;
+            }
+            catch (Exception ex)
+            {
+                Log("ERROR: couldn't change the Windows startup setting: " + ex.Message);
+                loadingState = true;
+                chkStartWindows.Checked = WindowsStartup.IsEnabled();
+                loadingState = false;
+            }
+        }
+
+        void UpdateFixStatus()
+        {
+            if (lblFixStatus == null) return;
+            var dir = GameDir;
+            if (dir == null || !Directory.Exists(dir))
+            {
+                lblFixStatus.ForeColor = Color.Firebrick;
+                lblFixStatus.Text = "Pick your WoW folder and version at the top first.";
+                return;
+            }
+            List<CharacterOrderFix> fixes;
+            try { fixes = WowFixes.FindCharacterOrderFixes(dir); }
+            catch { fixes = new List<CharacterOrderFix>(); }
+            string ver = CurrentFlavor != null ? CurrentFlavor.Display : "this version";
+            if (fixes.Count == 0)
+            {
+                lblFixStatus.ForeColor = SystemColors.GrayText;
+                lblFixStatus.Text = "WoW hasn't saved an earlier character order for " + ver + " yet, so there's nothing to put back.";
+            }
+            else if (fixes.All(f => f.AlreadySame))
+            {
+                lblFixStatus.ForeColor = Color.DarkGreen;
+                lblFixStatus.Text = "Your character order already matches WoW's saved copy. Nothing to fix.";
+            }
+            else
+            {
+                var todo = fixes.Where(f => !f.AlreadySame).ToList();
+                lblFixStatus.ForeColor = SystemColors.ControlText;
+                lblFixStatus.Text = "Ready: WoW has a saved order for " + string.Join(", ", todo.Select(f => f.Account)) +
+                                    " (saved " + todo.Max(f => f.OldDate).ToString("yyyy-MM-dd h:mm tt") + ").";
+            }
+        }
+
         // =============================================================== updates
 
         void OnStartup()
         {
+            if (startupDone) return;
+            startupDone = true;
             try { Updater.CleanupOld(Application.ExecutablePath); } catch { }
             if (Program.JustUpdated)
             {
                 Log("Updated to version " + AppVersion + ".");
                 Status("Updated to version " + AppVersion + ".", 1);
             }
-            if (!settings.CheckForUpdates) return;
-
-            DateTime last;
-            if (DateTime.TryParse(settings.LastUpdateCheck, null, System.Globalization.DateTimeStyles.RoundtripKind, out last) &&
-                (DateTime.UtcNow - last.ToUniversalTime()).TotalHours < 20)
-                return;
-            CheckUpdates(true);
+            if (settings.CheckForUpdates) CheckUpdates(true);
         }
 
         /// <summary>quiet = the automatic startup check: no popups unless there's actually an update.</summary>
