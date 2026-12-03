@@ -79,6 +79,7 @@ namespace UIVault
         public bool ShownTrayTip { get; set; }
         public bool CheckForUpdates { get; set; }
         public bool StartMinimized { get; set; }
+        public bool AutoBackupOnStart { get; set; }
         public string LastUpdateCheck { get; set; }
 
         public AppSettings()

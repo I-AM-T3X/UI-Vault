@@ -17,7 +17,7 @@ namespace UIVault
         // WoW
         TextBox txtRoot; ComboBox cboFlavor; Label lblFound;
         // backup tab
-        CheckBox chkInterface, chkWtf; TextBox txtLocal; NumericUpDown numKeep; Button btnBackup;
+        CheckBox chkInterface, chkWtf, chkAutoBackup; TextBox txtLocal; NumericUpDown numKeep; Button btnBackup;
         // restore tab
         Label lblRestoreDir; ListView lvBackups; CheckBox chkRInterface, chkRWtf, chkSafety;
         Button btnRestore, btnDelete, btnRefresh, btnFixOrder;
@@ -133,7 +133,10 @@ namespace UIVault
             btnBackup.Click += async (a, b) => await RunOp(DoBackup);
             var btnOpen = new Button { Text = "Open folder", Location = new Point(468, 168), Size = new Size(98, 30) };
             btnOpen.Click += (a, b) => OpenBackupFolder();
-            tBackup.Controls.AddRange(new Control[] { chkInterface, chkWtf, txtLocal, btnLocal, numKeep, btnBackup, btnOpen });
+            chkAutoBackup = new CheckBox { Text = "Also back up automatically every time UI Vault starts", Location = new Point(20, 148), AutoSize = true };
+            chkAutoBackup.CheckedChanged += (a, b) => { settings.AutoBackupOnStart = chkAutoBackup.Checked; settings.Save(); };
+            new ToolTip().SetToolTip(chkAutoBackup, "Handy with \"Start UI Vault when Windows starts\": you get a fresh backup every time you log in to Windows. Skipped if WoW is already running.");
+            tBackup.Controls.AddRange(new Control[] { chkInterface, chkWtf, txtLocal, btnLocal, chkAutoBackup, numKeep, btnBackup, btnOpen });
 
             // Restore tab
             lblRestoreDir = new Label { Location = new Point(14, 15), Size = new Size(620, 20), AutoEllipsis = true };
@@ -196,7 +199,7 @@ namespace UIVault
             chkCloseTray.CheckedChanged += (a, b) => { settings.CloseToTray = chkCloseTray.Checked; settings.Save(); };
             tOptions.Controls.Add(new Label
             {
-                Text = "UI Vault never backs anything up on its own, even in the tray. Backups only happen when you click Back Up Now.",
+                Text = "Sitting in the tray never makes backups. They happen when you click Back Up Now, or at startup if you switched that on (Back up tab).",
                 Location = new Point(20, 124), Size = new Size(710, 20), AutoEllipsis = true, ForeColor = SystemColors.GrayText
             });
 
@@ -323,6 +326,7 @@ namespace UIVault
             chkCloseTray.Checked = settings.CloseToTray;
             chkUpdates.Checked = settings.CheckForUpdates;
             chkStartMin.Checked = settings.StartMinimized;
+            chkAutoBackup.Checked = settings.AutoBackupOnStart;
             loadingState = true;
             chkStartWindows.Checked = WindowsStartup.IsEnabled();
             loadingState = false;
@@ -346,6 +350,7 @@ namespace UIVault
             settings.CloseToTray = chkCloseTray.Checked;
             settings.CheckForUpdates = chkUpdates.Checked;
             settings.StartMinimized = chkStartMin.Checked;
+            settings.AutoBackupOnStart = chkAutoBackup.Checked;
             settings.KeepLast = (int)numKeep.Value;
             settings.Flavor = CurrentFlavor == null ? settings.Flavor : CurrentFlavor.Folder;
             settings.Save();
@@ -445,13 +450,44 @@ namespace UIVault
             return new Progress<ProgressInfo>(p => Status(p.Text, p.Fraction));
         }
 
-        async Task DoBackup(CancellationToken ct)
+        Task DoBackup(CancellationToken ct)
+        {
+            return DoBackup(ct, false);
+        }
+
+        /// <summary>The "back up when UI Vault starts" option. Quiet: never pops up, just logs (and a tray note if hidden).</summary>
+        async Task DoAutoBackup(CancellationToken ct)
+        {
+            var dir = GameDir;
+            if (dir == null || !Directory.Exists(dir)) { Log("Automatic backup skipped: pick your WoW folder and version first."); return; }
+            if (!chkInterface.Checked && !chkWtf.Checked) { Log("Automatic backup skipped: tick Interface, WTF, or both on the Back up tab."); return; }
+            var running = BackupEngine.RunningWowProcesses(txtRoot.Text.Trim());
+            if (running.Count > 0)
+            {
+                Log("Automatic backup skipped: WoW is already running (" + string.Join(", ", running) + "), so WTF may be half-saved. Click Back Up Now after you close WoW.");
+                return;
+            }
+            try
+            {
+                Log("Automatic backup (runs every time UI Vault starts; turn it off on the Back up tab).");
+                await DoBackup(ct, true);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Log("Automatic backup failed: " + ex.Message);
+                Status("Automatic backup failed. See the log below.", 0);
+                if (!Visible) Notify("Automatic backup failed: " + ex.Message, ToolTipIcon.Warning);
+            }
+        }
+
+        async Task DoBackup(CancellationToken ct, bool automatic)
         {
             var dir = GameDir;
             if (dir == null || !Directory.Exists(dir)) throw new Exception("Pick your World of Warcraft folder and version first.");
             if (!chkInterface.Checked && !chkWtf.Checked) throw new Exception("Tick Interface, WTF, or both.");
 
-            var running = BackupEngine.RunningWowProcesses(txtRoot.Text.Trim());
+            var running = automatic ? new List<string>() : BackupEngine.RunningWowProcesses(txtRoot.Text.Trim());
             if (running.Count > 0 && MessageBox.Show(this,
                     "WoW is running (" + string.Join(", ", running) + ").\n\nWoW only writes addon settings to WTF when you log out or /reload, " +
                     "so this backup may miss your latest changes. Back up anyway?", "UI Vault", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -736,7 +772,7 @@ namespace UIVault
 
         // =============================================================== updates
 
-        void OnStartup()
+        async void OnStartup()
         {
             if (startupDone) return;
             startupDone = true;
@@ -746,6 +782,8 @@ namespace UIVault
                 Log("Updated to version " + AppVersion + ".");
                 Status("Updated to version " + AppVersion + ".", 1);
             }
+            if (settings.AutoBackupOnStart && !Program.JustUpdated)
+                await RunOp(DoAutoBackup);
             if (settings.CheckForUpdates) CheckUpdates(true);
         }
 

@@ -2,7 +2,7 @@
 
 A small Windows app that backs up and restores your World of Warcraft `Interface` and `WTF` folders, so your addons, addon settings, keybinds and macros are one click away from safe.
 
-![version](https://img.shields.io/badge/version-0.0.0.11-informational)
+![version](https://img.shields.io/badge/version-0.0.0.12-informational)
 
 ### [⬇ Download UI Vault](https://github.com/I-AM-T3X/UI-Vault/releases/latest/download/UIVault.zip)
 
@@ -11,7 +11,7 @@ Always the newest version. Unzip it and run `UIVault.exe`. Details below.
 ## Features
 
 - **Finds WoW for you.** It lists every version you have installed (Retail, Classic Era, Anniversary, PTR, and so on). Clients that keep `Interface` and `WTF` in their main folder work too.
-- **Manual backups only.** Nothing runs on a schedule. You click **Back Up Now** and you get a normal `.zip`, like `UIVault_retail_2026-12-02_18-15-30.zip`.
+- **Back up when you want.** Click **Back Up Now** and you get a normal `.zip`, like `UIVault_retail_2026-12-02_18-15-30.zip`. If you like, switch on **Also back up automatically every time UI Vault starts**. Together with **Start with Windows**, that gives you a fresh backup every time you log in, before you've opened WoW. (It's skipped if WoW is already running.)
 - **Keeps everything in one place.** Backups go in a `Backups` folder right next to `UIVault.exe`, so you can move or copy the whole folder (to a USB stick, a new PC...) and the backups come along.
 - **Safe restores.**
   - Your current folder is set aside first, and put back if anything goes wrong partway through. This works even while addon managers like WowUp or WoWthing are open.
@@ -122,7 +122,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 - `scripts\build.cmd` builds `dist\UIVault.exe` using the C# compiler built into Windows (.NET Framework 4.x). `scripts\build.cmd test` also runs the tests in `tests\Tests.cs`.
 - `scripts\Sign-UIVault.ps1` takes `-Path`, `-Name` (publisher name, defaults to your Windows user name), `-Remove` and `-NoPause`.
 - The icon is drawn by `tools/make_icon.py` (needs Python and Pillow), which writes `src/UIVault.ico`.
-- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.12`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
+- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.13`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
 
 ### Where things are stored
 
