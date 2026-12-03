@@ -9,5 +9,6 @@ bin/
 obj/
 __pycache__/
 Sign-UIVault-log.txt
-Backups/
+Backups/*
+!Backups/README.txt
 UIVault.exe

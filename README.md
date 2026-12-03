@@ -2,7 +2,11 @@
 
 A small Windows app that backs up and restores your World of Warcraft `Interface` and `WTF` folders, so your addons, addon settings, keybinds and macros are one click away from safe.
 
-![version](https://img.shields.io/badge/version-0.0.0.4-informational)
+![version](https://img.shields.io/badge/version-0.0.0.5-informational)
+
+### [⬇ Download UI Vault](https://github.com/I-AM-T3X/UI-Vault/releases/latest/download/UIVault.zip)
+
+Always the newest version. Unzip it and run `UIVault.exe`. Details below.
 
 ## Features
 
@@ -27,12 +31,12 @@ Pick **one** of these two ways.
 
 ### Way 1: Download it ready-made (easiest)
 
-1. Go to the [Releases page](https://github.com/I-AM-T3X/UI-Vault/releases).
-2. Under **Assets**, download **`UIVault.zip`**. Don't click "Source code (zip)"; that's just the code, with no app in it (see Way 2).
-3. Right-click the zip, choose **Extract All...**, then click **Extract**. You'll get a folder called `UIVault`.
-4. Open it and double-click **`UIVault.exe`**.
+1. Click **[Download UI Vault](https://github.com/I-AM-T3X/UI-Vault/releases/latest/download/UIVault.zip)**. That always gets the newest version, as `UIVault.zip`.
+   (Or find it on the [Releases page](https://github.com/I-AM-T3X/UI-Vault/releases) under **Assets**. Don't click "Source code (zip)"; that's just the code, with no app in it.)
+2. Right-click the zip, choose **Extract All...**, then click **Extract**. You'll get a folder called `UIVault`.
+3. Open it and double-click **`UIVault.exe`**. Your backups will go in the `Backups` folder right beside it.
 
-Updating later? Download the new `UIVault.zip` and extract it over your existing `UIVault` folder, replacing files when asked. Your `Backups` folder is left alone.
+Updating later? Download the new `UIVault.zip` and extract it over your existing `UIVault` folder, replacing files when asked. Your backups in the `Backups` folder are left alone.
 
 Windows will probably show a blue **"Windows protected your PC"** box the first time, because the app isn't signed with a paid certificate. Click **More info**, then **Run anyway**.
 
@@ -43,7 +47,7 @@ Want your copy signed? Double-click **`Sign-UIVault.cmd`** in that same folder. 
 This builds the app from the code on your own PC. You don't need to install anything; Windows already has everything it needs.
 
 1. On this page, click the green **Code** button, then **Download ZIP**.
-2. Right-click the downloaded zip, choose **Extract All...**, then click **Extract**. GitHub names that folder `UI-Vault-main`; feel free to rename it to just `UIVault`.
+2. Right-click the downloaded zip and choose **Extract All...**. GitHub puts its own folder inside the zip, so to avoid a folder-inside-a-folder, delete the last folder name from the path in the Extract box (so it ends at, say, `Desktop`), then click **Extract**. You'll get a `UI-Vault-main` folder; feel free to rename it to just `UIVault`.
    (Important: don't run anything from *inside* the zip. Extract it first.)
 3. Open the extracted folder and double-click **`Build UI Vault.cmd`**.
 4. Follow along in the window. It will:
@@ -97,7 +101,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 - `scripts\build.cmd` builds `dist\UIVault.exe` using the C# compiler built into Windows (.NET Framework 4.x). `scripts\build.cmd test` also runs the tests in `tests\Tests.cs`.
 - `scripts\Sign-UIVault.ps1` takes `-Path`, `-Name` (publisher name, defaults to your Windows user name), `-Remove` and `-NoPause`.
 - The icon is drawn by `tools/make_icon.py` (needs Python and Pillow), which writes `src/UIVault.ico`.
-- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.5`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
+- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.6`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
 
 ### Where things are stored
 
