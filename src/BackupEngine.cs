@@ -373,10 +373,20 @@ namespace UIVault
         }
 
         /// <summary>
-        /// Replaces the chosen folders with the zip's copy. The current folder is moved aside first and
-        /// put back if anything goes wrong, so a failed restore never leaves you with half a UI.
+        /// Replaces the chosen folders with the zip's copy.
+        ///
+        /// Normally the current folder is renamed aside and the backup extracted fresh. If the folder
+        /// can't be renamed (addon managers like WowUp/CurseForge/WoWthing watch it, or an Explorer window
+        /// is open in it), we copy it aside instead and update the files in place, which watchers don't block.
+        /// Either way, if anything fails the original is put back.
         /// </summary>
         public static void Restore(string zipPath, string gameDir, bool iface, bool wtf, IProgress<ProgressInfo> progress, CancellationToken ct)
+        {
+            Restore(zipPath, gameDir, iface, wtf, progress, ct, false);
+        }
+
+        /// <param name="forceInPlace">For tests: skip the rename and always use in-place mode.</param>
+        public static void Restore(string zipPath, string gameDir, bool iface, bool wtf, IProgress<ProgressInfo> progress, CancellationToken ct, bool forceInPlace)
         {
             var targets = new List<string>();
             if (iface) targets.Add("Interface");
@@ -390,61 +400,237 @@ namespace UIVault
                 var toDo = targets.Where(t => byFolder[t].Count > 0).ToList();
                 int total = toDo.Sum(t => byFolder[t].Count), done = 0;
                 string stamp = DateTime.Now.ToString("yyyyMMddHHmmss");
-                var movedAside = new Dictionary<string, string>(); // live path -> aside path
-                var created = new List<string>();
+
+                // Check every entry up front so a bad zip is rejected before anything is touched.
+                foreach (var t in toDo)
+                    foreach (var e in byFolder[t]) DestFor(e, t, gameDir, gameFull);
+
+                var swapped = new Dictionary<string, string>();  // live -> aside (renamed away)
+                var inPlace = new Dictionary<string, string>();  // live -> aside (copy of the original)
+                var created = new List<string>();                // live folders that didn't exist before
 
                 try
                 {
                     foreach (var t in toDo)
                     {
                         string live = Path.Combine(gameDir, t);
+                        string aside = live + ".uivault-old-" + stamp;
+                        bool useInPlace = false;
+
                         if (Directory.Exists(live))
                         {
-                            string aside = live + ".uivault-old-" + stamp;
-                            try { Directory.Move(live, aside); }
-                            catch (IOException ex)
+                            bool moved = false;
+                            if (!forceInPlace)
                             {
-                                throw new IOException("Couldn't move your current " + t + " folder out of the way. Make sure WoW and anything browsing that folder are closed. (" + ex.Message + ")");
+                                try { Directory.Move(live, aside); moved = true; }
+                                catch (IOException) { }
+                                catch (UnauthorizedAccessException) { }
                             }
-                            movedAside[live] = aside;
+                            if (moved) swapped[live] = aside;
+                            else
+                            {
+                                // Something is watching the folder. Copy it aside so we can undo, then update in place.
+                                if (progress != null) progress.Report(new ProgressInfo("Making a safety copy of your current " + t + " folder...", 0));
+                                CopyTree(live, aside, ct);
+                                inPlace[live] = aside;
+                                useInPlace = true;
+                            }
                         }
+                        if (!Directory.Exists(live)) created.Add(live);
                         Directory.CreateDirectory(live);
-                        created.Add(live);
 
+                        var keepFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        var keepDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                         foreach (var e in byFolder[t])
                         {
                             ct.ThrowIfCancellationRequested();
-                            string rel = e.FullName.Replace('\\', '/').TrimStart('/');
-                            rel = t + rel.Substring(t.Length); // normalize the top folder's casing
-                            string dest = Path.GetFullPath(Path.Combine(gameDir, rel.Replace('/', Path.DirectorySeparatorChar)));
-                            if (!dest.StartsWith(gameFull, StringComparison.OrdinalIgnoreCase))
-                                throw new InvalidDataException("The backup contains an unsafe path: " + e.FullName);
-
-                            if (rel.EndsWith("/")) { Directory.CreateDirectory(dest); }
+                            string rel;
+                            string dest = DestFor(e, t, gameDir, gameFull, out rel);
+                            if (rel.EndsWith("/"))
+                            {
+                                Directory.CreateDirectory(dest);
+                                keepDirs.Add(Path.GetFullPath(dest).TrimEnd('\\', '/'));
+                            }
                             else
                             {
                                 Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                                e.ExtractToFile(dest, true);
+                                var entry = e;
+                                WriteWithRetry(dest, entry.LastWriteTime.DateTime, dst => { using (var src = entry.Open()) src.CopyTo(dst); });
+                                keepFiles.Add(Path.GetFullPath(dest));
                             }
                             done++;
                             if (progress != null && (done % 25 == 0 || done == total))
                                 progress.Report(new ProgressInfo("Restoring " + done + " of " + total + " files", (double)done / Math.Max(1, total)));
                         }
+
+                        // In place: remove anything the backup doesn't have (e.g. addons installed since).
+                        if (useInPlace) RemoveExtras(live, keepFiles, keepDirs, ct);
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Roll back: remove what we extracted and put the originals back.
-                    foreach (var live in created)
-                        try { if (Directory.Exists(live)) Directory.Delete(live, true); } catch { }
-                    foreach (var kv in movedAside)
-                        try { if (!Directory.Exists(kv.Key)) Directory.Move(kv.Value, kv.Key); } catch { }
-                    throw;
+                    var stuck = RollBack(swapped, inPlace, created);
+                    if (stuck.Count > 0)
+                        throw new IOException(Friendly(ex) + "\n\nUI Vault couldn't fully put your original folders back. Your untouched originals are here:\n  " +
+                                              string.Join("\n  ", stuck), ex);
+                    if (ex is OperationCanceledException || ex is InvalidDataException) throw;
+                    throw new IOException(Friendly(ex) + "\n\nNothing was changed: your folders are back the way they were.", ex);
                 }
 
-                foreach (var aside in movedAside.Values)
+                foreach (var aside in swapped.Values.Concat(inPlace.Values))
                     try { Directory.Delete(aside, true); } catch { }
             }
+        }
+
+        static string Friendly(Exception ex)
+        {
+            if (ex is IOException || ex is UnauthorizedAccessException)
+                return "The restore couldn't finish because a file was locked: " + ex.Message +
+                       "\n\nAn addon manager (WowUp, CurseForge, WoWthing) or an open Explorer window may be using it. Close those and try again.";
+            return ex.Message;
+        }
+
+        /// <summary>Undo whatever was done. Returns the aside folders that couldn't be put back (so the user can recover them by hand).</summary>
+        static List<string> RollBack(Dictionary<string, string> swapped, Dictionary<string, string> inPlace, List<string> created)
+        {
+            var stuck = new List<string>();
+
+            foreach (var kv in swapped)
+            {
+                try
+                {
+                    if (Directory.Exists(kv.Key)) Directory.Delete(kv.Key, true);
+                    Directory.Move(kv.Value, kv.Key);
+                }
+                catch { stuck.Add(kv.Value); }
+            }
+
+            foreach (var kv in inPlace)
+            {
+                try
+                {
+                    SyncFromFolder(kv.Value, kv.Key);
+                    try { Directory.Delete(kv.Value, true); } catch { }
+                }
+                catch { stuck.Add(kv.Value); }
+            }
+
+            foreach (var live in created)
+                if (!swapped.ContainsKey(live) && !inPlace.ContainsKey(live))
+                    try { if (Directory.Exists(live)) Directory.Delete(live, true); } catch { }
+
+            return stuck;
+        }
+
+        static string DestFor(ZipArchiveEntry e, string top, string gameDir, string gameFull)
+        {
+            string rel;
+            return DestFor(e, top, gameDir, gameFull, out rel);
+        }
+
+        static string DestFor(ZipArchiveEntry e, string top, string gameDir, string gameFull, out string rel)
+        {
+            rel = e.FullName.Replace('\\', '/').TrimStart('/');
+            rel = top + rel.Substring(top.Length); // normalize the top folder's casing
+            string dest = Path.GetFullPath(Path.Combine(gameDir, rel.Replace('/', Path.DirectorySeparatorChar)));
+            if (!dest.StartsWith(gameFull, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The backup contains an unsafe path: " + e.FullName);
+            return dest;
+        }
+
+        /// <summary>Writes a file, retrying briefly if another program has it open for a moment.</summary>
+        static void WriteWithRetry(string dest, DateTime lastWrite, Action<Stream> write)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(dest))
+                    {
+                        var attrs = File.GetAttributes(dest);
+                        if ((attrs & FileAttributes.ReadOnly) != 0) File.SetAttributes(dest, attrs & ~FileAttributes.ReadOnly);
+                    }
+                    using (var fs = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.Read))
+                        write(fs);
+                    try { File.SetLastWriteTime(dest, lastWrite); } catch { }
+                    return;
+                }
+                catch (IOException) { if (attempt >= 6) throw; }
+                catch (UnauthorizedAccessException) { if (attempt >= 6) throw; }
+                Thread.Sleep(250 * attempt);
+            }
+        }
+
+        static void DeleteWithRetry(string file)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    if (!File.Exists(file)) return;
+                    File.SetAttributes(file, FileAttributes.Normal);
+                    File.Delete(file);
+                    return;
+                }
+                catch (IOException) { if (attempt >= 6) throw; }
+                catch (UnauthorizedAccessException) { if (attempt >= 6) throw; }
+                Thread.Sleep(250 * attempt);
+            }
+        }
+
+        /// <summary>Deletes files under 'root' that aren't in keepFiles, then empty folders that aren't in keepDirs (best effort).</summary>
+        static void RemoveExtras(string root, HashSet<string> keepFiles, HashSet<string> keepDirs, CancellationToken ct)
+        {
+            foreach (var f in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!keepFiles.Contains(Path.GetFullPath(f))) DeleteWithRetry(f);
+            }
+            foreach (var d in Directory.GetDirectories(root, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length))
+            {
+                var full = Path.GetFullPath(d).TrimEnd('\\', '/');
+                if (keepDirs.Contains(full)) continue;
+                try { if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch { } // a watched empty folder can stay
+            }
+        }
+
+        /// <summary>Copies a folder tree, reading files even if another program has them open.</summary>
+        static void CopyTree(string src, string dst, CancellationToken ct)
+        {
+            Directory.CreateDirectory(dst);
+            foreach (var d in Directory.GetDirectories(src, "*", SearchOption.AllDirectories))
+                Directory.CreateDirectory(Path.Combine(dst, d.Substring(src.Length).TrimStart('\\', '/')));
+            foreach (var f in Directory.GetFiles(src, "*", SearchOption.AllDirectories))
+            {
+                ct.ThrowIfCancellationRequested();
+                string to = Path.Combine(dst, f.Substring(src.Length).TrimStart('\\', '/'));
+                using (var a = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var b = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None))
+                    a.CopyTo(b);
+                try { File.SetLastWriteTime(to, File.GetLastWriteTime(f)); } catch { }
+            }
+        }
+
+        /// <summary>Makes 'live' match 'source' exactly, without renaming 'live' itself.</summary>
+        static void SyncFromFolder(string source, string live)
+        {
+            Directory.CreateDirectory(live);
+            var keepFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var keepDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var d in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
+            {
+                string to = Path.Combine(live, d.Substring(source.Length).TrimStart('\\', '/'));
+                Directory.CreateDirectory(to);
+                keepDirs.Add(Path.GetFullPath(to).TrimEnd('\\', '/'));
+            }
+            foreach (var f in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+            {
+                string to = Path.Combine(live, f.Substring(source.Length).TrimStart('\\', '/'));
+                var from = f;
+                WriteWithRetry(to, File.GetLastWriteTime(f), dst => { using (var a = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) a.CopyTo(dst); });
+                keepFiles.Add(Path.GetFullPath(to));
+            }
+            RemoveExtras(live, keepFiles, keepDirs, CancellationToken.None);
         }
 
         // ---------------- Retention ----------------

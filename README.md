@@ -2,7 +2,7 @@
 
 A small Windows app that backs up and restores your World of Warcraft `Interface` and `WTF` folders, so your addons, addon settings, keybinds and macros are one click away from safe.
 
-![version](https://img.shields.io/badge/version-0.0.0.5-informational)
+![version](https://img.shields.io/badge/version-0.0.0.6-informational)
 
 ### [⬇ Download UI Vault](https://github.com/I-AM-T3X/UI-Vault/releases/latest/download/UIVault.zip)
 
@@ -14,7 +14,7 @@ Always the newest version. Unzip it and run `UIVault.exe`. Details below.
 - **Manual backups only.** Nothing runs on a schedule. You click **Back Up Now** and you get a normal `.zip`, like `UIVault_retail_2026-12-02_18-15-30.zip`.
 - **Keeps everything in one place.** Backups go in a `Backups` folder right next to `UIVault.exe`, so you can move or copy the whole folder (to a USB stick, a new PC...) and the backups come along.
 - **Safe restores.**
-  - Your current folder is moved aside first, and put back if anything goes wrong partway through.
+  - Your current folder is set aside first, and put back if anything goes wrong partway through. This works even while addon managers like WowUp or WoWthing are open.
   - Optionally saves your current setup as a `PreRestore` zip first, so any restore can be undone.
   - It won't restore while WoW is running, since WoW rewrites WTF when it closes.
 - **Keeps things tidy.** "Keep the newest N" removes older backups for that WoW version.
@@ -86,6 +86,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 |---|---|
 | **I downloaded a zip and there's no UIVault.exe in it** | You grabbed **Source code (zip)**. Either download **`UIVault.zip`** under Assets instead, or extract the source zip and run `Build UI Vault.cmd` (Way 2). |
 | **"I can't find UI Vault's code next to this file"** | You ran `Build UI Vault.cmd` from inside the zip. Right-click the zip > **Extract All...**, then run it from the extracted folder. |
+| **Restore says a file was locked** | An addon manager (WowUp, CurseForge, WoWthing) or an open Explorer window was using that file. UI Vault puts everything back the way it was, so nothing is lost. Close those apps and try the restore again. |
 | **"UI Vault is running right now"** | Close UI Vault. If it's in the system tray (by the clock), right-click its icon > **Exit**. Then press a key in the setup window. |
 | **Signing didn't work** | Usually means **No** was clicked on the Windows security popup. Run `Build UI Vault.cmd` again and click **Yes**. Or skip signing; the app still works. |
 | **"Couldn't copy UIVault.exe into this folder"** | Move the whole UI Vault folder somewhere you own, like your Desktop or Documents, not Program Files. |
@@ -101,7 +102,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 - `scripts\build.cmd` builds `dist\UIVault.exe` using the C# compiler built into Windows (.NET Framework 4.x). `scripts\build.cmd test` also runs the tests in `tests\Tests.cs`.
 - `scripts\Sign-UIVault.ps1` takes `-Path`, `-Name` (publisher name, defaults to your Windows user name), `-Remove` and `-NoPause`.
 - The icon is drawn by `tools/make_icon.py` (needs Python and Pillow), which writes `src/UIVault.ico`.
-- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.6`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
+- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.7`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
 
 ### Where things are stored
 

@@ -96,6 +96,28 @@ static class Tests
         catch (OperationCanceledException) { }
         Check(Directory.Exists(Path.Combine(retail, "Interface/AddOns/KeepMe")), "Cancelled restore rolls back Interface");
 
+        // In-place restore (used when an addon manager is watching the folder and it can't be renamed)
+        File.WriteAllText(Path.Combine(retail, "WTF/Account/HEPH/SavedVariables/WarbandAccountant.lua"), "WA_DB = { gold = 777 }");
+        Write(Path.Combine(retail, "Interface/AddOns/InstalledLater/x.lua"), "later");
+        BackupEngine.Restore(zip, retail, true, true, null, CancellationToken.None, true);
+        Check(File.ReadAllText(Path.Combine(retail, "WTF/Account/HEPH/SavedVariables/WarbandAccountant.lua")).Contains("gold = 1 "), "In-place restore brings back old SavedVariables");
+        Check(!File.Exists(Path.Combine(retail, "Interface/AddOns/InstalledLater/x.lua")), "In-place restore removes files not in the backup");
+        Check(Directory.Exists(Path.Combine(retail, "Interface/AddOns/EmptyOne")), "In-place restore recreates empty folders");
+        Check(!Directory.GetDirectories(retail).Any(d => d.Contains(".uivault-old-")), "In-place restore cleans up its safety copy");
+
+        // In-place rollback: cancel partway through, everything must be exactly as before
+        for (int i = 0; i < 80; i++) Write(Path.Combine(retail, "Interface/AddOns/Big/f" + i + ".lua"), "orig" + i);
+        string bigZip = BackupEngine.CreateBackup(retail, "big", true, true, dest, BackupEngine.Prefix, null, CancellationToken.None, null);
+        for (int i = 0; i < 80; i++) File.WriteAllText(Path.Combine(retail, "Interface/AddOns/Big/f" + i + ".lua"), "changed" + i);
+        Write(Path.Combine(retail, "Interface/AddOns/Extra/e.lua"), "extra");
+        var snapshot = Snapshot(retail);
+        var cts3 = new CancellationTokenSource();
+        try { BackupEngine.Restore(bigZip, retail, true, true, new SyncProgress(p => { if (p.Fraction > 0.2) cts3.Cancel(); }), cts3.Token, true); Check(false, "should have cancelled"); }
+        catch (OperationCanceledException) { }
+        Check(Snapshot(retail) == snapshot, "Cancelled in-place restore puts every file back exactly");
+        Check(!Directory.GetDirectories(retail).Any(d => d.Contains(".uivault-old-")), "Rollback cleans up its safety copy");
+        File.Delete(bigZip);
+
         // Retention
         var names2 = new List<string>();
         for (int i = 0; i < 6; i++) names2.Add(BackupEngine.MakeFileName(BackupEngine.Prefix, "retail", new DateTime(2026, 12, 1 + i, 10, 0, 0)));
@@ -118,5 +140,20 @@ static class Tests
         try { Directory.Delete(root, true); } catch { }
         Console.WriteLine(fails == 0 ? "\nALL PASSED" : "\n" + fails + " FAILED");
         return fails;
+    }
+
+    class SyncProgress : IProgress<ProgressInfo>
+    {
+        readonly Action<ProgressInfo> a;
+        public SyncProgress(Action<ProgressInfo> a) { this.a = a; }
+        public void Report(ProgressInfo p) { a(p); }
+    }
+
+    static string Snapshot(string dir)
+    {
+        var sb = new StringBuilder();
+        foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Where(f => !f.Contains(".uivault-old-")).OrderBy(f => f, StringComparer.Ordinal))
+            sb.Append(f.Substring(dir.Length)).Append('=').Append(File.ReadAllText(f)).Append('\n');
+        return sb.ToString();
     }
 }
