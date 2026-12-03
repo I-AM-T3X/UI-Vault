@@ -156,7 +156,7 @@ echo   * If it says the file is in use: close UI Vault (tray icon ^> Exit) and r
 echo   * If this folder is somewhere protected like Program Files, move the
 echo     whole UI Vault folder to your Desktop or Documents and try again.
 echo   * Otherwise, please open an issue on GitHub and paste everything
-echo     in this window: https://github.com/I-AM-T3X/UIVault/issues
+echo     in this window: https://github.com/I-AM-T3X/UI-Vault/issues
 echo.
 goto :fail
 

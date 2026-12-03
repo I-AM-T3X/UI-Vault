@@ -27,8 +27,8 @@ Pick **one** of these two ways.
 
 ### Way 1: Download it ready-made (easiest)
 
-1. Go to the [Releases page](https://github.com/I-AM-T3X/UIVault/releases).
-2. Under **Assets**, download **`UIVault.zip`**. Don't click "Source code"; that's the other way.
+1. Go to the [Releases page](https://github.com/I-AM-T3X/UI-Vault/releases).
+2. Under **Assets**, download **`UIVault.zip`**. Don't click "Source code (zip)"; that's just the code, with no app in it (see Way 2).
 3. Right-click the zip, choose **Extract All...**, then click **Extract**. You'll get a folder called `UIVault`.
 4. Open it and double-click **`UIVault.exe`**.
 
@@ -43,7 +43,7 @@ Want your copy signed? Double-click **`Sign-UIVault.cmd`** in that same folder. 
 This builds the app from the code on your own PC. You don't need to install anything; Windows already has everything it needs.
 
 1. On this page, click the green **Code** button, then **Download ZIP**.
-2. Right-click the downloaded zip, choose **Extract All...**, then click **Extract**. GitHub names that folder `UIVault-main`; feel free to rename it to just `UIVault`.
+2. Right-click the downloaded zip, choose **Extract All...**, then click **Extract**. GitHub names that folder `UI-Vault-main`; feel free to rename it to just `UIVault`.
    (Important: don't run anything from *inside* the zip. Extract it first.)
 3. Open the extracted folder and double-click **`Build UI Vault.cmd`**.
 4. Follow along in the window. It will:
@@ -80,6 +80,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 
 | What happened | What to do |
 |---|---|
+| **I downloaded a zip and there's no UIVault.exe in it** | You grabbed **Source code (zip)**. Either download **`UIVault.zip`** under Assets instead, or extract the source zip and run `Build UI Vault.cmd` (Way 2). |
 | **"I can't find UI Vault's code next to this file"** | You ran `Build UI Vault.cmd` from inside the zip. Right-click the zip > **Extract All...**, then run it from the extracted folder. |
 | **"UI Vault is running right now"** | Close UI Vault. If it's in the system tray (by the clock), right-click its icon > **Exit**. Then press a key in the setup window. |
 | **Signing didn't work** | Usually means **No** was clicked on the Windows security popup. Run `Build UI Vault.cmd` again and click **Yes**. Or skip signing; the app still works. |
@@ -87,7 +88,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 | **A window flashes red and closes** | Use `Build UI Vault.cmd` or `Sign-UIVault.cmd`, not the `.ps1` file directly. Those keep the window open. If signing failed, check `Sign-UIVault-log.txt` in the same folder. |
 | **"Windows protected your PC" when opening UIVault.exe** | Click **More info** > **Run anyway**. This happens with apps that aren't signed by a paid certificate. |
 | **The tray icon is hidden** | Click the **^** arrow by the clock. To keep it always visible, drag the icon onto the taskbar. |
-| **Something else** | [Open an issue](https://github.com/I-AM-T3X/UIVault/issues) and paste everything the window says. |
+| **Something else** | [Open an issue](https://github.com/I-AM-T3X/UI-Vault/issues) and paste everything the window says. |
 
 ---
 
