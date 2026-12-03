@@ -2,12 +2,13 @@
 
 A small Windows app that backs up and restores your World of Warcraft `Interface` and `WTF` folders, so your addons, addon settings, keybinds and macros are one click away from safe.
 
-![version](https://img.shields.io/badge/version-0.0.0.3-informational)
+![version](https://img.shields.io/badge/version-0.0.0.4-informational)
 
 ## Features
 
 - **Finds WoW for you.** It lists every version you have installed (Retail, Classic Era, Anniversary, PTR, and so on). Clients that keep `Interface` and `WTF` in their main folder work too.
 - **Manual backups only.** Nothing runs on a schedule. You click **Back Up Now** and you get a normal `.zip`, like `UIVault_retail_2026-12-02_18-15-30.zip`.
+- **Keeps everything in one place.** Backups go in a `Backups` folder right next to `UIVault.exe`, so you can move or copy the whole folder (to a USB stick, a new PC...) and the backups come along.
 - **Safe restores.**
   - Your current folder is moved aside first, and put back if anything goes wrong partway through.
   - Optionally saves your current setup as a `PreRestore` zip first, so any restore can be undone.
@@ -27,9 +28,11 @@ Pick **one** of these two ways.
 ### Way 1: Download it ready-made (easiest)
 
 1. Go to the [Releases page](https://github.com/I-AM-T3X/UIVault/releases).
-2. Under **Assets**, download **`UIVault-v0.0.0.3.zip`**. Don't click "Source code"; that's the other way.
-3. Right-click the zip, choose **Extract All...**, then click **Extract**.
-4. Open the extracted folder and double-click **`UIVault.exe`**.
+2. Under **Assets**, download **`UIVault.zip`**. Don't click "Source code"; that's the other way.
+3. Right-click the zip, choose **Extract All...**, then click **Extract**. You'll get a folder called `UIVault`.
+4. Open it and double-click **`UIVault.exe`**.
+
+Updating later? Download the new `UIVault.zip` and extract it over your existing `UIVault` folder, replacing files when asked. Your `Backups` folder is left alone.
 
 Windows will probably show a blue **"Windows protected your PC"** box the first time, because the app isn't signed with a paid certificate. Click **More info**, then **Run anyway**.
 
@@ -40,7 +43,7 @@ Want your copy signed? Double-click **`Sign-UIVault.cmd`** in that same folder. 
 This builds the app from the code on your own PC. You don't need to install anything; Windows already has everything it needs.
 
 1. On this page, click the green **Code** button, then **Download ZIP**.
-2. Right-click the downloaded zip, choose **Extract All...**, then click **Extract**.
+2. Right-click the downloaded zip, choose **Extract All...**, then click **Extract**. GitHub names that folder `UIVault-main`; feel free to rename it to just `UIVault`.
    (Important: don't run anything from *inside* the zip. Extract it first.)
 3. Open the extracted folder and double-click **`Build UI Vault.cmd`**.
 4. Follow along in the window. It will:
@@ -93,14 +96,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 - `scripts\build.cmd` builds `dist\UIVault.exe` using the C# compiler built into Windows (.NET Framework 4.x). `scripts\build.cmd test` also runs the tests in `tests\Tests.cs`.
 - `scripts\Sign-UIVault.ps1` takes `-Path`, `-Name` (publisher name, defaults to your Windows user name), `-Remove` and `-NoPause`.
 - The icon is drawn by `tools/make_icon.py` (needs Python and Pillow), which writes `src/UIVault.ico`.
-- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.4`, or publishing a release with a new tag, attaches `UIVault-<tag>.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
+- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.5`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
 
 ### Where things are stored
 
 | What | Where |
 |---|---|
 | Settings | `%APPDATA%\UIVault\settings.json` |
-| Backups | `Documents\UI Vault Backups` by default. You can change it on the Back up tab. |
+| Backups | A `Backups` folder next to `UIVault.exe`, so everything stays together. If that folder isn't writable (for example under Program Files), it uses `Documents\UI Vault Backups` instead. You can pick any folder on the Back up tab. |
 
 ## License
 

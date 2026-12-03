@@ -265,9 +265,10 @@ namespace UIVault
         void LoadState()
         {
             txtRoot.Text = !string.IsNullOrEmpty(settings.WowRoot) ? settings.WowRoot : (BackupEngine.GuessWowRoot() ?? "");
-            txtLocal.Text = !string.IsNullOrEmpty(settings.LocalBackupDir)
-                ? settings.LocalBackupDir
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "UI Vault Backups");
+            // Blank (or the old Documents default) means "use the Backups folder next to UIVault.exe".
+            txtLocal.Text = string.IsNullOrWhiteSpace(settings.LocalBackupDir) || AppSettings.SamePath(settings.LocalBackupDir, AppSettings.OldDefaultBackupDir)
+                ? AppSettings.DefaultBackupDir
+                : settings.LocalBackupDir;
             chkInterface.Checked = settings.IncludeInterface;
             chkWtf.Checked = settings.IncludeWtf;
             chkSafety.Checked = settings.SafetyBackup;
@@ -281,7 +282,8 @@ namespace UIVault
         void SaveState()
         {
             settings.WowRoot = txtRoot.Text.Trim();
-            settings.LocalBackupDir = txtLocal.Text.Trim();
+            // Save the default as blank, so it keeps following the exe if the folder is moved.
+            settings.LocalBackupDir = AppSettings.SamePath(txtLocal.Text.Trim(), AppSettings.DefaultBackupDir) ? "" : txtLocal.Text.Trim();
             settings.IncludeInterface = chkInterface.Checked;
             settings.IncludeWtf = chkWtf.Checked;
             settings.SafetyBackup = chkSafety.Checked;
@@ -308,7 +310,7 @@ namespace UIVault
             get
             {
                 var d = txtLocal.Text.Trim();
-                return d.Length > 0 ? d : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "UI Vault Backups");
+                return d.Length > 0 ? d : AppSettings.DefaultBackupDir;
             }
         }
 

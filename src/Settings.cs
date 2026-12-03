@@ -94,6 +94,54 @@ namespace UIVault
 
         static string FilePath { get { return Path.Combine(AppDir, "settings.json"); } }
 
+        /// <summary>Where older versions saved backups by default.</summary>
+        public static string OldDefaultBackupDir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "UI Vault Backups"); }
+        }
+
+        static string defaultBackupDir;
+
+        /// <summary>
+        /// The "Backups" folder next to UIVault.exe. If Windows won't let us write there
+        /// (e.g. the exe is in Program Files), falls back to Documents\UI Vault Backups.
+        /// </summary>
+        public static string DefaultBackupDir
+        {
+            get
+            {
+                if (defaultBackupDir == null)
+                {
+                    var beside = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Backups");
+                    defaultBackupDir = CanWriteTo(beside) ? beside : OldDefaultBackupDir;
+                }
+                return defaultBackupDir;
+            }
+        }
+
+        static bool CanWriteTo(string dir)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                var probe = Path.Combine(dir, ".uivault-write-test");
+                File.WriteAllText(probe, "");
+                File.Delete(probe);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static bool SamePath(string a, string b)
+        {
+            if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return false;
+            try
+            {
+                return string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
         public static AppSettings Load()
         {
             try
