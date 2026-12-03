@@ -526,8 +526,11 @@ namespace UIVault
             }
 
             Log("Restoring " + what + " from " + e.Name + "...");
-            int verified = await Task.Run(() => BackupEngine.Restore(zip, dir, doI, doW, eng, ct), ct);
+            var updatedByOthers = new List<string>();
+            int verified = await Task.Run(() => BackupEngine.Restore(zip, dir, doI, doW, eng, ct, false, updatedByOthers), ct);
             Log("Restore complete. Checked " + verified + " restored files against the backup: all match.");
+            foreach (var f in updatedByOthers)
+                Log("  " + f + " was updated by another program during the restore (like the TSM desktop app), so its newer version was kept.");
             LogNotableFiles(zip, dir);
             Status("Restore complete. Your " + what + " now match " + e.Name, 1);
             MessageBox.Show(this, "Restore complete.", "UI Vault", MessageBoxButtons.OK, MessageBoxIcon.Information);

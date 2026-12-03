@@ -132,6 +132,44 @@ static class Tests
         Check(Updater.ParseShaFile("ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789  UIVault.zip\n") == "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789", "Checksum file parsed");
         Check(Updater.ParseShaFile("not a hash") == null, "Bad checksum file rejected");
 
+        // Another program rewrites a file during the restore (like the TSM desktop app with AppData.lua)
+        Write(Path.Combine(retail, "Interface/AddOns/TradeSkillMaster_AppHelper/AppData.lua"), "prices v1");
+        string tsmZip = BackupEngine.CreateBackup(retail, "tsm", true, false, dest, BackupEngine.Prefix, null, CancellationToken.None, null);
+        string appData = Path.Combine(retail, "Interface/AddOns/TradeSkillMaster_AppHelper/AppData.lua");
+        var others = new List<string>();
+        bool wroteIt = false;
+        BackupEngine.Restore(tsmZip, retail, true, false, new SyncProgress(p =>
+        {
+            if (!wroteIt && File.Exists(appData) && p.Text.StartsWith("Restoring")) { File.WriteAllText(appData, "prices v2 from TSM app"); File.SetLastWriteTime(appData, DateTime.Now.AddSeconds(5)); wroteIt = true; }
+        }), CancellationToken.None, false, others);
+        Check(wroteIt && others.Count == 1 && others[0].EndsWith("AppData.lua"), "A file rewritten by another program during restore is reported, not treated as an error");
+        Check(File.ReadAllText(appData) == "prices v2 from TSM app", "...and its newer version is kept");
+        File.Delete(tsmZip);
+
+        // A file that differs WITHOUT anyone touching its date is a real problem: undo everything
+        string before2 = Snapshot(retail);
+        bool tampered = false;
+        try
+        {
+            string tsmZip2 = BackupEngine.CreateBackup(retail, "tsm2", true, false, dest, BackupEngine.Prefix, null, CancellationToken.None, null);
+            Write(Path.Combine(retail, "Interface/AddOns/Changed/c.lua"), "before restore");
+            before2 = Snapshot(retail);
+            BackupEngine.Restore(tsmZip2, retail, true, false, new SyncProgress(p =>
+            {
+                if (!tampered && p.Text.StartsWith("Checking") || (!tampered && p.Text.StartsWith("Restoring") && p.Fraction >= 1))
+                {
+                    var stamp = File.GetLastWriteTime(appData);
+                    File.WriteAllText(appData, "corrupted!!");
+                    File.SetLastWriteTime(appData, stamp);
+                    tampered = true;
+                }
+            }), CancellationToken.None, false, null);
+            Check(false, "silent corruption should fail the restore");
+        }
+        catch (BackupEngine.RestoreCheckException) { Check(true, "Silent mismatch (date untouched) fails the restore"); }
+        Check(Snapshot(retail) == before2, "...and everything is put back");
+        Directory.Delete(Path.Combine(retail, "Interface/AddOns/Changed"), true);
+
         // Retention
         var names2 = new List<string>();
         for (int i = 0; i < 6; i++) names2.Add(BackupEngine.MakeFileName(BackupEngine.Prefix, "retail", new DateTime(2026, 12, 1 + i, 10, 0, 0)));

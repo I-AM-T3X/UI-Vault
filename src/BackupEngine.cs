@@ -382,12 +382,19 @@ namespace UIVault
         /// </summary>
         public static int Restore(string zipPath, string gameDir, bool iface, bool wtf, IProgress<ProgressInfo> progress, CancellationToken ct)
         {
-            return Restore(zipPath, gameDir, iface, wtf, progress, ct, false);
+            return Restore(zipPath, gameDir, iface, wtf, progress, ct, false, null);
+        }
+
+        public static int Restore(string zipPath, string gameDir, bool iface, bool wtf, IProgress<ProgressInfo> progress, CancellationToken ct, bool forceInPlace)
+        {
+            return Restore(zipPath, gameDir, iface, wtf, progress, ct, forceInPlace, null);
         }
 
         /// <param name="forceInPlace">For tests: skip the rename and always use in-place mode.</param>
+        /// <param name="updatedByOthers">Gets the files another program rewrote during the restore (e.g. the TSM desktop app).</param>
         /// <returns>How many files were checked against the backup after restoring (all matched).</returns>
-        public static int Restore(string zipPath, string gameDir, bool iface, bool wtf, IProgress<ProgressInfo> progress, CancellationToken ct, bool forceInPlace)
+        public static int Restore(string zipPath, string gameDir, bool iface, bool wtf, IProgress<ProgressInfo> progress, CancellationToken ct, bool forceInPlace,
+            List<string> updatedByOthers)
         {
             var targets = new List<string>();
             if (iface) targets.Add("Interface");
@@ -483,7 +490,17 @@ namespace UIVault
                             string dest = DestFor(e, t, gameDir, gameFull, out rel);
                             if (rel.EndsWith("/")) continue;
                             if (!SameContent(e, dest))
-                                throw new IOException("After restoring, " + rel.Replace('/', '\\') + " didn't match the backup. Something changed it while the restore was running.");
+                            {
+                                // We stamped every restored file with restoreTime. A different date means another
+                                // program (like the TSM desktop app) wrote to it after us: keep its newer version.
+                                if (ChangedSince(dest, restoreTime))
+                                {
+                                    if (updatedByOthers != null) updatedByOthers.Add(rel.Replace('/', '\\'));
+                                    continue;
+                                }
+                                throw new RestoreCheckException("After restoring, " + rel.Replace('/', '\\') +
+                                    " didn't match the backup, so the restore was undone to be safe. The backup file itself may be damaged; try a different backup.");
+                            }
                             checkedCount++;
                             if (progress != null && (checkedCount % 50 == 0))
                                 progress.Report(new ProgressInfo("Checking restored files: " + checkedCount + " of " + total, (double)checkedCount / Math.Max(1, total)));
@@ -497,6 +514,8 @@ namespace UIVault
                         throw new IOException(Friendly(ex) + "\n\nUI Vault couldn't fully put your original folders back. Your untouched originals are here:\n  " +
                                               string.Join("\n  ", stuck), ex);
                     if (ex is OperationCanceledException || ex is InvalidDataException) throw;
+                    if (ex is RestoreCheckException)
+                        throw new RestoreCheckException(ex.Message + "\n\nNothing was changed: your folders are back the way they were.");
                     throw new IOException(Friendly(ex) + "\n\nNothing was changed: your folders are back the way they were.", ex);
                 }
 
@@ -533,8 +552,20 @@ namespace UIVault
             return total;
         }
 
+        public class RestoreCheckException : IOException
+        {
+            public RestoreCheckException(string message) : base(message) { }
+        }
+
+        static bool ChangedSince(string path, DateTime stamp)
+        {
+            try { return Math.Abs((File.GetLastWriteTime(path) - stamp).TotalSeconds) > 1; }
+            catch { return false; }
+        }
+
         static string Friendly(Exception ex)
         {
+            if (ex is RestoreCheckException) return ex.Message;
             if (ex is IOException || ex is UnauthorizedAccessException)
                 return "The restore couldn't finish because a file was locked: " + ex.Message +
                        "\n\nAn addon manager (WowUp, CurseForge, WoWthing) or an open Explorer window may be using it. Close those and try again.";
