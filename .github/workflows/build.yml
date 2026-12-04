@@ -7,8 +7,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Least privilege: builds (including pull requests from other people) can only read the repo.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -28,28 +29,35 @@ jobs:
           New-Item -ItemType Directory -Force package\Backups | Out-Null
           Copy-Item Backups\README.txt package\Backups\
           # Always "UIVault.zip" so Extract All gives a plain "UIVault" folder (no version in the name).
-          # The version is in the release title and inside the app.
-          $name = 'UIVault'
-          Compress-Archive -Path package\* -DestinationPath "$name.zip" -Force
-          "ZIP_NAME=$name.zip" | Out-File -Append $env:GITHUB_ENV
-          Get-FileHash "$name.zip" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $name.zip" } | Out-File -Encoding ascii "$name.zip.sha256"
+          Compress-Archive -Path package\* -DestinationPath UIVault.zip -Force
+          Get-FileHash UIVault.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  UIVault.zip" } | Out-File -Encoding ascii UIVault.zip.sha256
 
       - uses: actions/upload-artifact@v4
         with:
           name: UIVault
           path: |
-            ${{ env.ZIP_NAME }}
-            ${{ env.ZIP_NAME }}.sha256
+            UIVault.zip
+            UIVault.zip.sha256
+
+  # Only this job can write to the repo, and only for version tags.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: UIVault
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
-          gh release view "$env:GITHUB_REF_NAME" *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload "$env:GITHUB_REF_NAME" "$env:ZIP_NAME" "$env:ZIP_NAME.sha256" --clobber
-          } else {
-            gh release create "$env:GITHUB_REF_NAME" "$env:ZIP_NAME" "$env:ZIP_NAME.sha256" --title "UI Vault $env:GITHUB_REF_NAME" --generate-notes
-          }
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" UIVault.zip UIVault.zip.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" UIVault.zip UIVault.zip.sha256 --title "UI Vault $TAG" --generate-notes --repo "$GITHUB_REPOSITORY"
+          fi

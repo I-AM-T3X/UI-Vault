@@ -256,10 +256,20 @@ namespace UIVault
             {
                 var src = Path.Combine(gameDir, f);
                 if (!Directory.Exists(src)) continue;
-                foreach (var dir in Directory.EnumerateDirectories(src, "*", SearchOption.AllDirectories))
-                    if (!Directory.EnumerateFileSystemEntries(dir).Any())
-                        emptyDirs.Add(f + "/" + Rel(src, dir) + "/");
-                foreach (var file in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
+                // Walk without following links: a linked addon folder (junction/symlink to a dev folder) is left out,
+                // not copied, and a link that points back up the tree can't send us in circles.
+                var scan = Scan(src, ct);
+                foreach (var link in scan.Links)
+                    if (skipped != null) skipped.Add(f + "/" + Rel(src, link) + " (a linked folder; left out so its real files elsewhere aren't touched)");
+                foreach (var bad in scan.Errors)
+                    if (skipped != null) skipped.Add(f + "/" + Rel(src, bad) + " (couldn't open this folder)");
+                foreach (var dir in scan.Dirs)
+                {
+                    bool empty;
+                    try { empty = !Directory.EnumerateFileSystemEntries(dir).Any(); } catch { empty = false; }
+                    if (empty) emptyDirs.Add(f + "/" + Rel(src, dir) + "/");
+                }
+                foreach (var file in scan.Files)
                 {
                     ct.ThrowIfCancellationRequested();
                     files.Add(new KeyValuePair<string, string>(file, f + "/" + Rel(src, file)));
@@ -269,6 +279,7 @@ namespace UIVault
             if (files.Count == 0) throw new Exception("There's nothing to back up: the selected folders are missing or empty.");
 
             Directory.CreateDirectory(destDir);
+            CleanStalePartials(destDir);
             var now = DateTime.Now;
             string final = Path.Combine(destDir, MakeFileName(prefix, label, now));
             string partial = final + ".partial";
@@ -304,12 +315,19 @@ namespace UIVault
                         {
                             using (var src = new FileStream(kv.Key, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                             {
+                                // Read the whole file before adding it, so a read error can never leave a cut-off copy
+                                // in the backup (a zip entry can't be taken back once started). Huge files stream instead.
+                                byte[] data = src.Length <= MaxBufferedFile ? ReadAll(src) : null;
                                 var entry = zip.CreateEntry(kv.Value, CompressionLevel.Optimal);
                                 try { entry.LastWriteTime = File.GetLastWriteTime(kv.Key); } catch { }
                                 using (var dst = entry.Open())
                                 {
-                                    int n;
-                                    while ((n = src.Read(buf, 0, buf.Length)) > 0) { dst.Write(buf, 0, n); doneBytes += n; }
+                                    if (data != null) { dst.Write(data, 0, data.Length); doneBytes += data.Length; }
+                                    else
+                                    {
+                                        int n;
+                                        while ((n = src.Read(buf, 0, buf.Length)) > 0) { dst.Write(buf, 0, n); doneBytes += n; }
+                                    }
                                 }
                             }
                         }
@@ -335,6 +353,198 @@ namespace UIVault
                 try { File.Delete(partial); } catch { }
                 throw;
             }
+        }
+
+        const long MaxBufferedFile = 512L * 1024 * 1024;
+
+        static byte[] ReadAll(Stream s)
+        {
+            using (var ms = new MemoryStream(s.CanSeek ? (int)Math.Max(0, Math.Min(int.MaxValue, s.Length)) : 0))
+            {
+                s.CopyTo(ms);
+                return ms.ToArray();
+            }
+        }
+
+        /// <summary>Removes half-written backups left behind if the PC crashed or UI Vault was killed mid-backup.</summary>
+        static void CleanStalePartials(string destDir)
+        {
+            try
+            {
+                foreach (var f in Directory.GetFiles(destDir, "UIVault*.zip.partial"))
+                    try { File.Delete(f); } catch { }
+            }
+            catch { }
+        }
+
+        // ---------------- Folder walking that never follows links ----------------
+
+        public class TreeScan
+        {
+            public readonly List<string> Files = new List<string>();
+            public readonly List<string> Dirs = new List<string>();
+            public readonly List<string> Links = new List<string>();   // junctions/symlinks (files or folders), not followed
+            public readonly List<string> Errors = new List<string>();  // folders we couldn't open
+        }
+
+        public static bool IsLink(string path)
+        {
+            try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Lists everything under root (root itself is followed even if it's a link, since that's the user's real folder),
+        /// but never steps into a link below it.
+        /// </summary>
+        public static TreeScan Scan(string root, CancellationToken ct)
+        {
+            var result = new TreeScan();
+            var stack = new Stack<string>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                var dir = stack.Pop();
+                string[] subdirs, files;
+                try
+                {
+                    subdirs = Directory.GetDirectories(dir);
+                    files = Directory.GetFiles(dir);
+                }
+                catch (IOException) { result.Errors.Add(dir); continue; }
+                catch (UnauthorizedAccessException) { result.Errors.Add(dir); continue; }
+
+                foreach (var f in files)
+                    if (IsLink(f)) result.Links.Add(f); else result.Files.Add(f);
+                foreach (var d in subdirs)
+                {
+                    if (IsLink(d)) { result.Links.Add(d); continue; }
+                    result.Dirs.Add(d);
+                    stack.Push(d);
+                }
+            }
+            return result;
+        }
+
+        /// <summary>Deletes a folder tree we own, clearing read-only flags. Links inside are removed as links; what they point to is never touched.</summary>
+        public static void ForceDelete(string root)
+        {
+            if (!Directory.Exists(root)) return;
+            if (IsLink(root)) { RemoveLink(root); return; }
+            var scan = Scan(root, CancellationToken.None);
+            foreach (var link in scan.Links) RemoveLink(link);
+            foreach (var f in scan.Files)
+            {
+                try { File.SetAttributes(f, FileAttributes.Normal); } catch { }
+                File.Delete(f);
+            }
+            foreach (var d in scan.Dirs.OrderByDescending(x => x.Length))
+            {
+                try { File.SetAttributes(d, FileAttributes.Normal); } catch { }
+                Directory.Delete(d, false);
+            }
+            try { File.SetAttributes(root, FileAttributes.Normal); } catch { }
+            Directory.Delete(root, false);
+        }
+
+        static void RemoveLink(string link)
+        {
+            // Removes only the link itself. (A folder junction is removed like an empty folder; a file link like a file.)
+            try { Directory.Delete(link, false); return; } catch { }
+            File.Delete(link);
+        }
+
+        static void MoveLink(string from, string to)
+        {
+            if (Directory.Exists(from)) { try { Directory.Move(from, to); return; } catch { } }
+            File.Move(from, to);
+        }
+
+        /// <summary>True if dest sits inside a linked folder somewhere below liveRoot.</summary>
+        static bool InsideLink(string dest, string liveRoot, Dictionary<string, bool> cache)
+        {
+            string rootFull = Path.GetFullPath(liveRoot).TrimEnd('\\', '/');
+            string dir = Path.GetDirectoryName(Path.GetFullPath(dest));
+            var walked = new List<string>();
+            bool result = false;
+            while (dir != null && dir.Length > rootFull.Length)
+            {
+                bool known;
+                if (cache.TryGetValue(dir, out known)) { result = known; break; }
+                walked.Add(dir);
+                if (Directory.Exists(dir) && IsLink(dir)) { result = true; break; }
+                dir = Path.GetDirectoryName(dir);
+            }
+            foreach (var w in walked) cache[w] = result;
+            return result;
+        }
+
+        static string UniqueAside(string live)
+        {
+            // Short suffix on purpose: deep addon paths are close to Windows' 260-character limit.
+            string baseName = live + ".uvold";
+            string aside = baseName;
+            for (int i = 2; Directory.Exists(aside) || File.Exists(aside); i++) aside = baseName + i;
+            return aside;
+        }
+
+        /// <summary>Tests only: pretend the disk has this much free space.</summary>
+        public static Func<string, long> FreeSpaceProbe;
+
+        /// <summary>
+        /// Copies a zip entry, refusing to write more than the size the zip declares for it. A booby-trapped zip
+        /// can't claim to be small and then expand until the disk is full.
+        /// </summary>
+        static void CopyCapped(Stream src, Stream dst, long declared, string name)
+        {
+            var buf = new byte[81920];
+            long total = 0;
+            int n;
+            while ((n = src.Read(buf, 0, buf.Length)) > 0)
+            {
+                total += n;
+                if (total > declared)
+                    throw new InvalidDataException("The backup is damaged or has been tampered with (" + name + " is bigger than the backup says), so nothing was restored.");
+                dst.Write(buf, 0, n);
+            }
+        }
+
+        static void EnsureFreeSpace(string path, long bytesNeeded, string what)
+        {
+            long free;
+            try { free = FreeSpaceProbe != null ? FreeSpaceProbe(path) : new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))).AvailableFreeSpace; }
+            catch { return; } // can't tell (network drive etc.): let Windows decide
+            long margin = 64L * 1024 * 1024;
+            if (free < bytesNeeded + margin)
+                throw new NotEnoughSpaceException("There isn't enough free disk space for " + what + ". It needs about " + Mb(bytesNeeded + margin) +
+                                                  " and the drive has " + Mb(free) + " free. Free up some space and try again.");
+        }
+
+        static string Mb(long bytes) { return (bytes / (1024.0 * 1024)).ToString("0") + " MB"; }
+
+        public class NotEnoughSpaceException : IOException
+        {
+            public NotEnoughSpaceException(string message) : base(message) { }
+        }
+
+        /// <summary>True if folder is inside an Interface or WTF folder of any WoW version under wowRoot (where a restore would wipe it).</summary>
+        public static bool IsInsideGameData(string folder, string wowRoot)
+        {
+            if (string.IsNullOrWhiteSpace(folder) || string.IsNullOrWhiteSpace(wowRoot)) return false;
+            string f;
+            try { f = Path.GetFullPath(folder).TrimEnd('\\', '/') + Path.DirectorySeparatorChar; } catch { return false; }
+            foreach (var flavor in FindFlavors(wowRoot))
+            {
+                string gameDir = flavor.Folder.Length == 0 ? wowRoot : Path.Combine(wowRoot, flavor.Folder);
+                foreach (var top in Folders)
+                {
+                    string data;
+                    try { data = Path.GetFullPath(Path.Combine(gameDir, top)).TrimEnd('\\', '/') + Path.DirectorySeparatorChar; } catch { continue; }
+                    if (f.StartsWith(data, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+            }
+            return false;
         }
 
         static string Rel(string root, string full)
@@ -407,12 +617,23 @@ namespace UIVault
                 var byFolder = targets.ToDictionary(t => t, t => zip.Entries.Where(e => TopFolder(e) == t).ToList());
                 var toDo = targets.Where(t => byFolder[t].Count > 0).ToList();
                 int total = toDo.Sum(t => byFolder[t].Count), done = 0;
-                string stamp = DateTime.Now.ToString("yyyyMMddHHmmss");
                 DateTime restoreTime = DateTime.Now;
 
                 // Check every entry up front so a bad zip is rejected before anything is touched.
+                long restoreBytes = 0;
                 foreach (var t in toDo)
-                    foreach (var e in byFolder[t]) DestFor(e, t, gameDir, gameFull);
+                    foreach (var e in byFolder[t])
+                    {
+                        try { DestFor(e, t, gameDir, gameFull); }
+                        catch (InvalidDataException) { throw; }
+                        catch (Exception)
+                        {
+                            throw new InvalidDataException("The backup contains a file name Windows can't use (" + e.FullName + "), so nothing was restored.");
+                        }
+                        restoreBytes += Math.Max(0, e.Length);
+                    }
+                EnsureFreeSpace(gameDir, restoreBytes, "this restore");
+                var linkedSkipped = new List<string>();
 
                 int verified = 0;
                 var swapped = new Dictionary<string, string>();  // live -> aside (renamed away)
@@ -424,13 +645,14 @@ namespace UIVault
                     foreach (var t in toDo)
                     {
                         string live = Path.Combine(gameDir, t);
-                        string aside = live + ".uivault-old-" + stamp;
+                        string aside = UniqueAside(live);
                         bool useInPlace = false;
 
                         if (Directory.Exists(live))
                         {
                             bool moved = false;
-                            if (!forceInPlace)
+                            // If Interface/WTF itself is a link (moved to another drive), keep the link and update in place.
+                            if (!forceInPlace && !IsLink(live))
                             {
                                 try { Directory.Move(live, aside); moved = true; }
                                 catch (IOException) { }
@@ -441,6 +663,9 @@ namespace UIVault
                             {
                                 // Something is watching the folder. Copy it aside so we can undo, then update in place.
                                 if (progress != null) progress.Report(new ProgressInfo("Making a safety copy of your current " + t + " folder...", 0));
+                                long liveBytes = 0;
+                                foreach (var f in Scan(live, ct).Files) { try { liveBytes += new FileInfo(f).Length; } catch { } }
+                                EnsureFreeSpace(gameDir, restoreBytes + liveBytes, "this restore (it needs room for a safety copy of your current " + t + " folder too)");
                                 CopyTree(live, aside, ct);
                                 inPlace[live] = aside;
                                 useInPlace = true;
@@ -451,11 +676,19 @@ namespace UIVault
 
                         var keepFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                         var keepDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        var linkCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
                         foreach (var e in byFolder[t])
                         {
                             ct.ThrowIfCancellationRequested();
                             string rel;
                             string dest = DestFor(e, t, gameDir, gameFull, out rel);
+                            // Never write through a linked folder: its real files live somewhere else (like an addon dev folder).
+                            if (useInPlace && InsideLink(dest, live, linkCache))
+                            {
+                                linkedSkipped.Add(rel.Replace('/', '\\'));
+                                done++;
+                                continue;
+                            }
                             if (rel.EndsWith("/"))
                             {
                                 Directory.CreateDirectory(dest);
@@ -468,7 +701,7 @@ namespace UIVault
                                 // Stamp restored files with the time of the restore, not their old date. WoW syncs some WTF
                                 // files with Blizzard's servers (character order, keybinds, macros) and keeps whichever copy
                                 // looks newer, so an old date makes it throw the restored file away at the next login.
-                                WriteWithRetry(dest, restoreTime, dst => { using (var src = entry.Open()) src.CopyTo(dst); });
+                                WriteWithRetry(dest, restoreTime, dst => { using (var src = entry.Open()) CopyCapped(src, dst, entry.Length, entry.FullName); });
                                 keepFiles.Add(Path.GetFullPath(dest));
                             }
                             done++;
@@ -489,6 +722,7 @@ namespace UIVault
                             string rel;
                             string dest = DestFor(e, t, gameDir, gameFull, out rel);
                             if (rel.EndsWith("/")) continue;
+                            if (linkedSkipped.Contains(rel.Replace('/', '\\'))) continue;
                             if (!SameContent(e, dest))
                             {
                                 // We stamped every restored file with restoreTime. A different date means another
@@ -519,8 +753,37 @@ namespace UIVault
                     throw new IOException(Friendly(ex) + "\n\nNothing was changed: your folders are back the way they were.", ex);
                 }
 
+                // Put linked folders (junctions/symlinks) back exactly as they were. The backup never contains
+                // their contents, so where the backup has nothing at that spot, the link goes back.
+                var keepAsides = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in swapped)
+                {
+                    foreach (var link in Scan(kv.Value, CancellationToken.None).Links)
+                    {
+                        string target = kv.Key + link.Substring(kv.Value.Length);
+                        try
+                        {
+                            if (Directory.Exists(target) || File.Exists(target))
+                            {
+                                if (updatedByOthers != null) updatedByOthers.Add("LINK-REPLACED:" + target.Substring(gameFull.Length));
+                                continue;
+                            }
+                            Directory.CreateDirectory(Path.GetDirectoryName(target));
+                            MoveLink(link, target);
+                        }
+                        catch
+                        {
+                            keepAsides.Add(kv.Value); // couldn't put it back: keep the old folder so nothing is lost
+                            if (updatedByOthers != null) updatedByOthers.Add("LINK-STUCK:" + link);
+                        }
+                    }
+                }
+                foreach (var l in linkedSkipped)
+                    if (updatedByOthers != null) updatedByOthers.Add("LINK-SKIPPED:" + l);
+
                 foreach (var aside in swapped.Values.Concat(inPlace.Values))
-                    try { Directory.Delete(aside, true); } catch { }
+                    if (!keepAsides.Contains(aside))
+                        try { ForceDelete(aside); } catch { }
                 return verified;
             }
         }
@@ -565,7 +828,12 @@ namespace UIVault
 
         static string Friendly(Exception ex)
         {
-            if (ex is RestoreCheckException) return ex.Message;
+            if (ex is RestoreCheckException || ex is NotEnoughSpaceException) return ex.Message;
+            int code = ex.HResult & 0xFFFF;
+            if (ex is IOException && (code == 112 || code == 39))
+                return "The restore ran out of disk space. Free up some space and try again.";
+            if (ex is PathTooLongException)
+                return "The restore hit a file path that's too long for Windows (" + ex.Message + "). Moving your WoW folder to a shorter path, like D:\\WoW, avoids this.";
             if (ex is IOException || ex is UnauthorizedAccessException)
                 return "The restore couldn't finish because a file was locked: " + ex.Message +
                        "\n\nAn addon manager (WowUp, CurseForge, WoWthing) or an open Explorer window may be using it. Close those and try again.";
@@ -581,7 +849,7 @@ namespace UIVault
             {
                 try
                 {
-                    if (Directory.Exists(kv.Key)) Directory.Delete(kv.Key, true);
+                    if (Directory.Exists(kv.Key)) ForceDelete(kv.Key);
                     Directory.Move(kv.Value, kv.Key);
                 }
                 catch { stuck.Add(kv.Value); }
@@ -592,14 +860,14 @@ namespace UIVault
                 try
                 {
                     SyncFromFolder(kv.Value, kv.Key);
-                    try { Directory.Delete(kv.Value, true); } catch { }
+                    try { ForceDelete(kv.Value); } catch { }
                 }
                 catch { stuck.Add(kv.Value); }
             }
 
             foreach (var live in created)
                 if (!swapped.ContainsKey(live) && !inPlace.ContainsKey(live))
-                    try { if (Directory.Exists(live)) Directory.Delete(live, true); } catch { }
+                    try { if (Directory.Exists(live)) ForceDelete(live); } catch { }
 
             return stuck;
         }
@@ -663,12 +931,14 @@ namespace UIVault
         /// <summary>Deletes files under 'root' that aren't in keepFiles, then empty folders that aren't in keepDirs (best effort).</summary>
         static void RemoveExtras(string root, HashSet<string> keepFiles, HashSet<string> keepDirs, CancellationToken ct)
         {
-            foreach (var f in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+            // Links (and everything behind them) are never deleted: Scan doesn't step into them.
+            var scan = Scan(root, ct);
+            foreach (var f in scan.Files)
             {
                 ct.ThrowIfCancellationRequested();
                 if (!keepFiles.Contains(Path.GetFullPath(f))) DeleteWithRetry(f);
             }
-            foreach (var d in Directory.GetDirectories(root, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length))
+            foreach (var d in scan.Dirs.OrderByDescending(x => x.Length))
             {
                 var full = Path.GetFullPath(d).TrimEnd('\\', '/');
                 if (keepDirs.Contains(full)) continue;
@@ -680,9 +950,12 @@ namespace UIVault
         static void CopyTree(string src, string dst, CancellationToken ct)
         {
             Directory.CreateDirectory(dst);
-            foreach (var d in Directory.GetDirectories(src, "*", SearchOption.AllDirectories))
+            var scan = Scan(src, ct);
+            if (scan.Errors.Count > 0)
+                throw new IOException("Couldn't read the folder " + scan.Errors[0] + " to make a safety copy, so nothing was changed.");
+            foreach (var d in scan.Dirs)
                 Directory.CreateDirectory(Path.Combine(dst, d.Substring(src.Length).TrimStart('\\', '/')));
-            foreach (var f in Directory.GetFiles(src, "*", SearchOption.AllDirectories))
+            foreach (var f in scan.Files)
             {
                 ct.ThrowIfCancellationRequested();
                 string to = Path.Combine(dst, f.Substring(src.Length).TrimStart('\\', '/'));
@@ -699,13 +972,14 @@ namespace UIVault
             Directory.CreateDirectory(live);
             var keepFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var keepDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var d in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
+            var scan = Scan(source, CancellationToken.None);
+            foreach (var d in scan.Dirs)
             {
                 string to = Path.Combine(live, d.Substring(source.Length).TrimStart('\\', '/'));
                 Directory.CreateDirectory(to);
                 keepDirs.Add(Path.GetFullPath(to).TrimEnd('\\', '/'));
             }
-            foreach (var f in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+            foreach (var f in scan.Files)
             {
                 string to = Path.Combine(live, f.Substring(source.Length).TrimStart('\\', '/'));
                 var from = f;

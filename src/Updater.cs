@@ -105,13 +105,28 @@ namespace UIVault
             foreach (var a in j.Arr("assets"))
             {
                 var name = a.Str("name") ?? "";
-                if (name.Equals(AssetName, StringComparison.OrdinalIgnoreCase)) info.ZipUrl = a.Str("browser_download_url");
-                else if (name.Equals(AssetName + ".sha256", StringComparison.OrdinalIgnoreCase)) info.ShaUrl = a.Str("browser_download_url");
+                var url = a.Str("browser_download_url");
+                if (!IsTrustedDownload(url)) continue; // only ever download from GitHub over HTTPS
+                if (name.Equals(AssetName, StringComparison.OrdinalIgnoreCase)) info.ZipUrl = url;
+                else if (name.Equals(AssetName + ".sha256", StringComparison.OrdinalIgnoreCase)) info.ShaUrl = url;
             }
 
             if (!IsNewer(info.Version, CurrentVersion)) return null;
             return info;
         }
+
+        /// <summary>True only for https links on github.com or GitHub's download servers.</summary>
+        public static bool IsTrustedDownload(string url)
+        {
+            Uri u;
+            if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out u)) return false;
+            if (u.Scheme != Uri.UriSchemeHttps) return TestMode && u.Host == "127.0.0.1";
+            string h = u.Host.ToLowerInvariant();
+            return h == "github.com" || h.EndsWith(".github.com") || h.EndsWith(".githubusercontent.com");
+        }
+
+        /// <summary>Tests only: allows a local http server to stand in for GitHub.</summary>
+        public static bool TestMode;
 
         /// <summary>Reads "abc123...  UIVault.zip" (or just the hash) and returns the lowercase hex hash.</summary>
         public static string ParseShaFile(string text)
@@ -154,6 +169,8 @@ namespace UIVault
         public static async Task<string> InstallAsync(UpdateInfo info, string appDir, string exePath,
             IProgress<ProgressInfo> progress, CancellationToken ct, List<string> log)
         {
+            if (!string.IsNullOrEmpty(info.ZipUrl) && !IsTrustedDownload(info.ZipUrl))
+                throw new Exception("The update's download link isn't a GitHub address, so it was refused.");
             if (string.IsNullOrEmpty(info.ZipUrl))
                 throw new Exception("The newest release doesn't have a " + AssetName + " to download yet. It may still be building; try again in a few minutes.");
             if (!CanWriteTo(appDir))

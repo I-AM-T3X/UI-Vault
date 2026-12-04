@@ -18,7 +18,7 @@ if exist dist\UIVault.exe goto :locked
 if errorlevel 1 exit /b 1
 
 if /i not "%~1"=="test" goto :copyscripts
-"%CSC%" /nologo /target:exe /out:dist\Tests.exe /r:dist\UIVault.exe /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Core.dll tests\Tests.cs
+"%CSC%" /nologo /target:exe /out:dist\Tests.exe /r:dist\UIVault.exe /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Core.dll tests\*.cs
 if errorlevel 1 exit /b 1
 dist\Tests.exe
 if errorlevel 1 exit /b 1

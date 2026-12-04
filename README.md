@@ -2,7 +2,7 @@
 
 A small Windows app that backs up and restores your World of Warcraft `Interface` and `WTF` folders, so your addons, addon settings, keybinds and macros are one click away from safe.
 
-![version](https://img.shields.io/badge/version-0.0.0.13-informational)
+![version](https://img.shields.io/badge/version-0.0.0.14-informational)
 
 ### [⬇ Download UI Vault](https://github.com/I-AM-T3X/UI-Vault/releases/latest/download/UIVault.zip)
 
@@ -25,6 +25,8 @@ Always the newest version. Unzip it and run `UIVault.exe`. Details below.
 - **One small exe.** It runs on Windows 10 and 11 with nothing to install.
 
 `Cache`, `Fonts`, `Screenshots` and `Logs` are left out; it only touches `Interface` and `WTF`.
+
+**Addon developers:** linked folders (junctions or symlinks, like `AddOns\MyAddon` pointing at your dev folder) are never backed up, written through, or deleted. They're left exactly as they are, and the files they point to are never touched.
 
 ---
 
@@ -112,6 +114,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 | **UI Vault starts but no window appears** | **Start minimized to the system tray** is on, so it's waiting in the tray by the clock. Click its icon to open it, or turn that switch off on the **Options** tab. |
 | **I want UI Vault to stop starting with Windows** | Untick **Start UI Vault when Windows starts** on the **Options** tab. You can also turn it off in Task Manager > **Startup apps**. |
 | **I use TradeSkillMaster (TSM) and my TSM data looks off after a restore** | The TSM desktop app needs to resync with your restored TSM data. Give it a few minutes with the TSM app open. If it still looks wrong, open the TSM app and restore TSM from one of its own backups. |
+| **"Your backup folder is inside WoW's Interface or WTF folder"** | A restore replaces those folders, which would delete backups kept inside them. Pick a backup folder somewhere else on the Back up tab. |
+| **The log says a folder was "left out" because it's linked** | That folder is a junction or symlink pointing somewhere else (often an addon dev folder). UI Vault leaves links alone so it can never change files outside WoW. |
+| **"There isn't enough free disk space"** | Restores check for room first, so nothing gets half-done. Free up some space on that drive and try again. |
 | **The tray icon is hidden** | Click the **^** arrow by the clock. To keep it always visible, drag the icon onto the taskbar. |
 | **Something else** | [Open an issue](https://github.com/I-AM-T3X/UI-Vault/issues) and paste everything the window says. |
 
@@ -119,10 +124,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Sign-UIVault.ps1 -
 
 ## For developers
 
-- `scripts\build.cmd` builds `dist\UIVault.exe` using the C# compiler built into Windows (.NET Framework 4.x). `scripts\build.cmd test` also runs the tests in `tests\Tests.cs`.
+- `scripts\build.cmd` builds `dist\UIVault.exe` using the C# compiler built into Windows (.NET Framework 4.x). `scripts\build.cmd test` also runs the tests in `tests\` (about 100 checks, including hostile zips, linked folders, low disk space and locked files). GitHub Actions runs them on Windows for every push.
 - `scripts\Sign-UIVault.ps1` takes `-Path`, `-Name` (publisher name, defaults to your Windows user name), `-Remove` and `-NoPause`.
 - The icon is drawn by `tools/make_icon.py` (needs Python and Pillow), which writes `src/UIVault.ico`.
-- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.14`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
+- GitHub Actions builds and tests every push (`.github/workflows/build.yml`). Pushing a tag like `v0.0.0.15`, or publishing a release with a new tag, attaches `UIVault.zip` and a SHA-256 checksum to the release. Bump the version in `src/AssemblyInfo.cs` first.
 
 ### Where things are stored
 

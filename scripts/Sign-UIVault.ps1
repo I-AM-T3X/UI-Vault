@@ -49,6 +49,9 @@ $logFile = Join-Path $logDir 'Sign-UIVault-log.txt'
 
 try {
     $marker = 'UI Vault self-signed'
+    # Keep the name to characters a certificate subject can't misread (commas, = and quotes would break it).
+    $Name = ($Name -replace '[^\w \-\.]', '').Trim()
+    if (-not $Name) { $Name = 'UI Vault user' }
     $subject = "CN=$Name ($marker)"
     $stores = 'Cert:\CurrentUser\My', 'Cert:\CurrentUser\Root', 'Cert:\CurrentUser\TrustedPublisher'
 

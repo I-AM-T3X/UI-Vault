@@ -331,6 +331,8 @@ namespace UIVault
             startHiddenPending = settings.StartMinimized && !Program.JustUpdated; // after an update, come back the way the user left it
             numKeep.Value = Math.Max(0, Math.Min(999, settings.KeepLast));
             RefreshFlavors();
+            if (BackupEngine.IsInsideGameData(txtLocal.Text, txtRoot.Text.Trim()) && AppSettings.SamePath(txtLocal.Text, AppSettings.DefaultBackupDir))
+                txtLocal.Text = AppSettings.OldDefaultBackupDir; // UI Vault itself is inside WoW's Interface/WTF: keep backups out of harm's way
             Log("UI Vault " + AppVersion + " started. Settings are stored in " + AppSettings.AppDir);
             Shown += (a, b) => OnStartup();
         }
@@ -362,6 +364,14 @@ namespace UIVault
                 var f = CurrentFlavor;
                 return f == null ? null : (f.Folder.Length == 0 ? txtRoot.Text.Trim() : Path.Combine(txtRoot.Text.Trim(), f.Folder));
             }
+        }
+
+        /// <summary>Throws if the backup folder sits inside WoW's Interface or WTF folder, where a restore would wipe it.</summary>
+        void CheckBackupDirIsSafe()
+        {
+            if (BackupEngine.IsInsideGameData(BackupDir, txtRoot.Text.Trim()))
+                throw new Exception("Your backup folder is inside WoW's Interface or WTF folder:\n" + BackupDir +
+                                    "\n\nA restore replaces those folders, which would delete your backups. Pick a backup folder outside them on the Back up tab.");
         }
 
         string BackupDir
@@ -458,6 +468,7 @@ namespace UIVault
             var dir = GameDir;
             if (dir == null || !Directory.Exists(dir)) { Log("Automatic backup skipped: pick your WoW folder and version first."); return; }
             if (!chkInterface.Checked && !chkWtf.Checked) { Log("Automatic backup skipped: tick Interface, WTF, or both on the Back up tab."); return; }
+            if (BackupEngine.IsInsideGameData(BackupDir, txtRoot.Text.Trim())) { Log("Automatic backup skipped: your backup folder is inside WoW's Interface or WTF folder. Pick another on the Back up tab."); return; }
             var running = BackupEngine.RunningWowProcesses(txtRoot.Text.Trim());
             if (running.Count > 0)
             {
@@ -483,6 +494,7 @@ namespace UIVault
             var dir = GameDir;
             if (dir == null || !Directory.Exists(dir)) throw new Exception("Pick your World of Warcraft folder and version first.");
             if (!chkInterface.Checked && !chkWtf.Checked) throw new Exception("Tick Interface, WTF, or both.");
+            CheckBackupDirIsSafe();
 
             var running = automatic ? new List<string>() : BackupEngine.RunningWowProcesses(txtRoot.Text.Trim());
             if (running.Count > 0 && MessageBox.Show(this,
@@ -501,7 +513,7 @@ namespace UIVault
             string zip = await Task.Run(() => BackupEngine.CreateBackup(dir, flavor.Label, iface, wtf, destDir, BackupEngine.Prefix, eng, ct, skipped), ct);
             long size = new FileInfo(zip).Length;
             Log("Created " + Path.GetFileName(zip) + " (" + FmtSize(size) + ").");
-            foreach (var s in skipped.Take(20)) Log("  Skipped (in use?): " + s);
+            foreach (var s in skipped.Take(20)) Log("  Skipped: " + s);
             if (skipped.Count > 20) Log("  ...and " + (skipped.Count - 20) + " more skipped files.");
 
             if (keep > 0)
@@ -558,6 +570,7 @@ namespace UIVault
             var dir = GameDir;
             if (dir == null || !Directory.Exists(dir)) throw new Exception("Pick your World of Warcraft folder and version first.");
             if (!chkRInterface.Checked && !chkRWtf.Checked) throw new Exception("Tick Restore Interface, Restore WTF, or both.");
+            CheckBackupDirIsSafe();
 
             var running = BackupEngine.RunningWowProcesses(txtRoot.Text.Trim());
             if (running.Count > 0)
@@ -604,7 +617,16 @@ namespace UIVault
             int verified = await Task.Run(() => BackupEngine.Restore(zip, dir, doI, doW, eng, ct, false, updatedByOthers), ct);
             Log("Restore complete. Checked " + verified + " restored files against the backup: all match.");
             foreach (var f in updatedByOthers)
-                Log("  " + f + " was updated by another program during the restore (like the TSM desktop app), so its newer version was kept.");
+            {
+                if (f.StartsWith("LINK-SKIPPED:"))
+                    Log("  " + f.Substring(13) + " is inside a linked folder, so it was left alone (its real files live somewhere else).");
+                else if (f.StartsWith("LINK-REPLACED:"))
+                    Log("  " + f.Substring(14) + " was a linked folder, but the backup has a real folder there, so the backup's copy was restored. What the link pointed to wasn't touched.");
+                else if (f.StartsWith("LINK-STUCK:"))
+                    Log("  Couldn't put back the linked folder " + f.Substring(11) + ". Your old folder was kept so nothing is lost; you can move it back by hand.");
+                else
+                    Log("  " + f + " was updated by another program during the restore (like the TSM desktop app), so its newer version was kept.");
+            }
             LogNotableFiles(zip, dir);
             Status("Restore complete. Your " + what + " now match " + e.Name, 1);
             string doneMsg = "Restore complete.";
@@ -890,7 +912,17 @@ namespace UIVault
         void BrowseLocal()
         {
             using (var d = new FolderBrowserDialog { Description = "Where should backups be saved?", SelectedPath = txtLocal.Text })
-                if (d.ShowDialog(this) == DialogResult.OK) { txtLocal.Text = d.SelectedPath; SaveState(); }
+                if (d.ShowDialog(this) == DialogResult.OK)
+                {
+                    if (BackupEngine.IsInsideGameData(d.SelectedPath, txtRoot.Text.Trim()))
+                    {
+                        MessageBox.Show(this, "That folder is inside WoW's Interface or WTF folder. A restore replaces those folders, which would delete your backups.\n\nPlease pick a folder outside them.",
+                            "Pick a different folder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    txtLocal.Text = d.SelectedPath;
+                    SaveState();
+                }
         }
 
         void Status(string text, double fraction)

@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using UIVault;
 
-static class Tests
+static partial class Tests
 {
     static int fails;
     static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
@@ -76,7 +76,7 @@ static class Tests
         Check((DateTime.Now - File.GetLastWriteTime(Path.Combine(retail, "WTF/Account/HEPH/character-list-order.txt"))).TotalMinutes < 5, "Restored files are dated now, so WoW keeps them over its server copy");
         Check(!Directory.Exists(Path.Combine(retail, "Interface/AddOns/JunkAddon")), "Restore removes addons that weren't in the backup");
         Check(Directory.Exists(Path.Combine(retail, "Interface/AddOns/EmptyOne")), "Restore recreates empty folders");
-        Check(!Directory.GetDirectories(retail).Any(d => d.Contains(".uivault-old-")), "No leftover .uivault-old folders");
+        Check(!Directory.GetDirectories(retail).Any(d => d.Contains(".uivault-old-") || d.Contains(".uvold")), "No leftover .uivault-old folders");
         Check(Directory.Exists(Path.Combine(retail, "Cache")), "Restore leaves other folders (Cache) alone");
 
         // Restore only WTF
@@ -110,7 +110,7 @@ static class Tests
         Check(File.ReadAllText(Path.Combine(retail, "WTF/Account/HEPH/SavedVariables/WarbandAccountant.lua")).Contains("gold = 1 "), "In-place restore brings back old SavedVariables");
         Check(!File.Exists(Path.Combine(retail, "Interface/AddOns/InstalledLater/x.lua")), "In-place restore removes files not in the backup");
         Check(Directory.Exists(Path.Combine(retail, "Interface/AddOns/EmptyOne")), "In-place restore recreates empty folders");
-        Check(!Directory.GetDirectories(retail).Any(d => d.Contains(".uivault-old-")), "In-place restore cleans up its safety copy");
+        Check(!Directory.GetDirectories(retail).Any(d => d.Contains(".uivault-old-") || d.Contains(".uvold")), "In-place restore cleans up its safety copy");
 
         // In-place rollback: cancel partway through, everything must be exactly as before
         for (int i = 0; i < 80; i++) Write(Path.Combine(retail, "Interface/AddOns/Big/f" + i + ".lua"), "orig" + i);
@@ -122,7 +122,7 @@ static class Tests
         try { BackupEngine.Restore(bigZip, retail, true, true, new SyncProgress(p => { if (p.Fraction > 0.2) cts3.Cancel(); }), cts3.Token, true); Check(false, "should have cancelled"); }
         catch (OperationCanceledException) { }
         Check(Snapshot(retail) == snapshot, "Cancelled in-place restore puts every file back exactly");
-        Check(!Directory.GetDirectories(retail).Any(d => d.Contains(".uivault-old-")), "Rollback cleans up its safety copy");
+        Check(!Directory.GetDirectories(retail).Any(d => d.Contains(".uivault-old-") || d.Contains(".uvold")), "Rollback cleans up its safety copy");
         File.Delete(bigZip);
 
         // Updater helpers
@@ -224,6 +224,8 @@ static class Tests
         var j = Json.Parse("{\"files\":[{\"id\":\"a\",\"size\":\"123\"}],\"value\":[{\"size\":4567890123}],\"user\":{\"emailAddress\":\"x@y.z\"}}");
         Check(j.Arr("files").First().Long("size") == 123 && j.Arr("value").First().Long("size") == 4567890123L && j.Obj("user").Str("emailAddress") == "x@y.z", "JSON helpers handle string + numeric sizes and nested objects");
 
+        RunAttackTests(root);
+
         try { Directory.Delete(root, true); } catch { }
         Console.WriteLine(fails == 0 ? "\nALL PASSED" : "\n" + fails + " FAILED");
         return fails;
@@ -239,7 +241,7 @@ static class Tests
     static string Snapshot(string dir)
     {
         var sb = new StringBuilder();
-        foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Where(f => !f.Contains(".uivault-old-")).OrderBy(f => f, StringComparer.Ordinal))
+        foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Where(f => !f.Contains(".uivault-old-") && !f.Contains(".uvold")).OrderBy(f => f, StringComparer.Ordinal))
             sb.Append(f.Substring(dir.Length)).Append('=').Append(File.ReadAllText(f)).Append('\n');
         return sb.ToString();
     }
